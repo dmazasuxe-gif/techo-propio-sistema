@@ -142,6 +142,21 @@ export default function LandingPage() {
     };
   }, [mobileMenuOpen]);
 
+  // App instalada en el celular (pantalla de inicio): abre directo el sistema, no la portada.
+  // En el navegador normal la portada se muestra como siempre. "/?web=1" fuerza ver la portada.
+  const [openingApp, setOpeningApp] = useState(false);
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const forceWeb = new URLSearchParams(window.location.search).get('web') === '1';
+    if (standalone && !forceWeb) {
+      setOpeningApp(true);
+      router.replace('/sistema');
+    }
+  }, [router]);
+
   const trackInteraction = useCallback((btnName: string) => {
     fetch('/api/track-visit', {
       method: 'POST',
@@ -354,6 +369,10 @@ export default function LandingPage() {
   );
   const topBarOn = config.topBar?.enabled ?? true;
 
+  if (openingApp) {
+    return <div className="min-h-screen bg-[#111113]" aria-busy="true" />;
+  }
+
   if (isLoadingConfig) {
     return (
       <div className="landing-root min-h-screen flex flex-col items-center justify-center p-6">
@@ -396,7 +415,7 @@ export default function LandingPage() {
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.97, opacity: 0 }}
               transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
-              className="relative w-full max-w-4xl max-h-[85vh] overflow-hidden rounded-[28px] bg-white p-2 shadow-2xl"
+              className="relative flex max-h-[85vh] max-w-[min(56rem,100%)] items-center justify-center"
               onClick={(e) => e.stopPropagation()}
             >
               <AnimatePresence mode="wait">
@@ -408,7 +427,7 @@ export default function LandingPage() {
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.35 }}
                   alt="Comunicado de Constructora Maza Quiroz"
-                  className="w-full h-full max-h-[80vh] object-contain rounded-[22px]"
+                  className="block h-auto max-h-[85vh] w-auto max-w-full rounded-[20px] object-contain shadow-2xl"
                 />
               </AnimatePresence>
             </motion.div>
@@ -1246,112 +1265,88 @@ export default function LandingPage() {
         )}
       </main>
 
-      {/* ================= PIE DE PÁGINA ================= */}
-      <footer className="px-2 pb-2 pt-8 sm:px-3 sm:pb-3" id="contacto">
-        <div className="rounded-[28px] bg-ink pb-8 pt-14 text-white sm:rounded-[36px] sm:pt-20">
-          <Container>
-            <div className="grid grid-cols-1 gap-12 border-b border-white/10 pb-14 lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <div className="flex cursor-pointer items-center gap-3" onClick={handleLogoClick}>
-                  <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
-                    {config.footer.logoImage ? (
-                      <img src={config.footer.logoImage} alt="Logo Maza Quiroz" className="h-full w-full object-contain p-1" />
-                    ) : (
-                      <Building2 className="size-6 text-ink" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[17px] font-semibold tracking-[-0.01em]" style={getStyle('footer.companyName')}>
-                      {config.footer.companyName || "CONSTRUCTORA MAZA QUIROZ"}
-                    </p>
-                    <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-white/60" style={getStyle('footer.subtitle')}>
-                      {config.footer.subtitle || "Entidad Técnica Techo Propio"}
-                    </p>
-                  </div>
-                </div>
-                <p className="mt-6 max-w-[44ch] text-[15px] leading-[1.65] text-white/70" style={getStyle('footer.description')}>
-                  {config.footer.description || "Ingeniería de precisión y arquitectura sismorresistente para las familias del Perú."}
-                </p>
-                <div className="mt-6 max-w-[44ch] rounded-[20px] bg-white/[0.06] p-4 text-[14px] leading-[1.6] text-white/70" style={getStyle('footer.accreditationNote')}>
-                  <span className="mb-1 block font-medium text-white">Acreditación MIVIVIENDA</span>
-                  {config.footer.accreditationNote || "Construcción en Sitio Propio (CSP) avalada por el Ministerio de Vivienda, Construcción y Saneamiento."}
-                </div>
-              </div>
-
-              <div className="lg:col-span-3">
-                <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-white/50">Navegación</h3>
-                <ul className="mt-5 space-y-3 text-[15px]">
-                  {(config.footer.links || []).map((link, lIdx) => hiddenSections[(link.href || '').trim().toLowerCase()] ? null : (
-                    <li key={lIdx}>
-                      <a href={link.href} className="group inline-flex text-white/80 transition-colors hover:text-white" style={getStyle(`footer.links.${lIdx}.label`)}>
-                        <RollText>{link.label}</RollText>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="lg:col-span-4">
-                <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-white/50">Contacto</h3>
-                <div className="mt-5 space-y-3 text-[15px] text-white/80">
-                  <p className="flex items-center gap-2.5">
-                    <PhoneCall className="size-4 shrink-0 text-accent-soft" aria-hidden="true" />
-                    <a href={`tel:+${wppNumber}`} className="tabular font-medium text-white hover:underline" style={getStyle('hero.phone')}>{config.hero.phone}</a>
-                  </p>
-                  {config.footer.email && (
-                    <p className="flex items-center gap-2.5">
-                      <span className="w-4 text-center font-medium text-accent-soft" aria-hidden="true">@</span>
-                      <a href={`mailto:${config.footer.email}`} className="break-all hover:underline" style={getStyle('footer.email')}>{config.footer.email}</a>
-                    </p>
+      {/* ================= PIE DE PÁGINA (compacto) ================= */}
+      <footer className="mt-8 border-t border-ink/[0.08]" id="contacto">
+        <Container className="py-10">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10">
+            <div className="md:col-span-5">
+              <div className="flex cursor-pointer items-center gap-2.5" onClick={handleLogoClick}>
+                <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-ink/10">
+                  {config.footer.logoImage ? (
+                    <img src={config.footer.logoImage} alt="Logo Maza Quiroz" className="h-full w-full object-contain p-0.5" />
+                  ) : (
+                    <Building2 className="size-4 text-ink" />
                   )}
                 </div>
-
-                {(config?.footer?.socialLinks || []).length > 0 && (
-                  <div className="mt-6 flex flex-wrap gap-2">
-                    {(config.footer.socialLinks || []).map((social, i) => {
-                      const short: Record<string, string> = { facebook: 'FB', instagram: 'IG', linkedin: 'IN', tiktok: 'TK', youtube: 'YT' };
-                      return (
-                        <a
-                          key={i}
-                          href={social.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => trackInteraction(social.platform)}
-                          className="flex size-11 items-center justify-center rounded-full bg-white/[0.08] text-[12px] font-semibold text-white transition-colors hover:bg-white hover:text-ink"
-                          aria-label={social.platform}
-                        >
-                          {short[social.platform] || social.platform.substring(0, 2).toUpperCase()}
-                        </a>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="mt-8">
-                  <PillLink href={wppLink} external variant="light" icon={<PhoneCall className="size-4" />}>
-                    Chatear con un asesor
-                  </PillLink>
+                <div className="min-w-0 leading-tight">
+                  <p className="truncate text-[14px] font-semibold tracking-[-0.01em]" style={getStyle('footer.companyName')}>
+                    {config.footer.companyName || "CONSTRUCTORA MAZA QUIROZ"}
+                  </p>
+                  <p className="truncate text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft" style={getStyle('footer.subtitle')}>
+                    {config.footer.subtitle || "Entidad Técnica Techo Propio"}
+                  </p>
                 </div>
               </div>
+              <p className="mt-3 max-w-[48ch] text-[13px] leading-[1.6] text-ink-soft" style={getStyle('footer.description')}>
+                {config.footer.description || "Ingeniería de precisión y arquitectura sismorresistente para las familias del Perú."}
+              </p>
+              <p className="mt-2 max-w-[48ch] text-[12px] leading-[1.55] text-ink-soft" style={getStyle('footer.accreditationNote')}>
+                {config.footer.accreditationNote || "Construcción en Sitio Propio (CSP) avalada por el Ministerio de Vivienda, Construcción y Saneamiento."}
+              </p>
             </div>
 
-            <div className="flex flex-col items-start justify-between gap-4 pt-8 text-[13px] text-white/50 sm:flex-row sm:items-center">
-              <p style={getStyle('footer.copyright')}>
-                © {new Date().getFullYear()} {config.footer.copyright || "Constructora Maza Quiroz. Todos los derechos reservados."}
+            <nav aria-label="Pie de página" className="md:col-span-4">
+              <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] md:grid md:grid-cols-2 md:gap-x-6">
+                {(config.footer.links || []).map((link, lIdx) => hiddenSections[(link.href || '').trim().toLowerCase()] ? null : (
+                  <li key={lIdx}>
+                    <a href={link.label.toLowerCase().includes('trabaja') ? wppLink : link.href} className="text-ink-soft transition-colors hover:text-ink" style={getStyle(`footer.links.${lIdx}.label`)}>
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+
+            <div className="space-y-2 text-[13px] text-ink-soft md:col-span-3">
+              <p className="flex items-center gap-2">
+                <PhoneCall className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                <a href={`tel:+${wppNumber}`} className="tabular font-medium text-ink hover:underline" style={getStyle('hero.phone')}>{config.hero.phone}</a>
               </p>
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                {(config?.footer?.links || [])
-                  .filter((link) => !['soporte', 'faqs', 'contáctanos', 'contactanos'].includes(link.label.toLowerCase()))
-                  .map((link, i) => {
-                    const isTrabaja = link.label.toLowerCase().includes('trabaja');
+              {config.footer.email && (
+                <p className="flex items-center gap-2">
+                  <span className="w-3.5 text-center font-medium text-accent" aria-hidden="true">@</span>
+                  <a href={`mailto:${config.footer.email}`} className="break-all hover:text-ink hover:underline" style={getStyle('footer.email')}>{config.footer.email}</a>
+                </p>
+              )}
+              {(config?.footer?.socialLinks || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {(config.footer.socialLinks || []).map((social, i) => {
+                    const short: Record<string, string> = { facebook: 'FB', instagram: 'IG', linkedin: 'IN', tiktok: 'TK', youtube: 'YT' };
                     return (
-                      <a key={i} href={isTrabaja ? wppLink : link.href} className="transition-colors hover:text-white">{link.label}</a>
+                      <a
+                        key={i}
+                        href={social.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackInteraction(social.platform)}
+                        className="flex size-9 items-center justify-center rounded-full bg-ink/[0.05] text-[11px] font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                        aria-label={social.platform}
+                      >
+                        {short[social.platform] || social.platform.substring(0, 2).toUpperCase()}
+                      </a>
                     );
                   })}
-              </div>
+                </div>
+              )}
             </div>
-          </Container>
-        </div>
+          </div>
+
+          <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-ink/[0.08] pt-5 text-[12px] text-ink-soft sm:flex-row sm:items-center">
+            <p style={getStyle('footer.copyright')}>
+              © {new Date().getFullYear()} {config.footer.copyright || "Constructora Maza Quiroz. Todos los derechos reservados."}
+            </p>
+          </div>
+        </Container>
       </footer>
 
       {/* Asistente virtual (personaje con chroma key, sin cambios) */}

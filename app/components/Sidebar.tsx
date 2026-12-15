@@ -163,7 +163,7 @@ export default function Sidebar({ activeView, onSelectView, onLogout, onClose }:
       {/* Pie: volver a la web y salir */}
       <div className="space-y-1 border-t border-slate-800 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <Link
-          href="/"
+          href="/?web=1"
           className="group flex items-center justify-between rounded-full px-4 py-2.5 text-[14px] font-medium text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-white"
         >
           <span className="flex items-center gap-3">

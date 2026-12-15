@@ -1,11 +1,11 @@
 {
   "name": "Constructora Maza Quiroz",
   "short_name": "Maza Quiroz",
-  "description": "Sistema de gestión técnica para expedientes de Techo Propio",
-  "start_url": "/",
+  "description": "Panel de gestión de Constructora Maza Quiroz",
+  "start_url": "/sistema",
   "display": "standalone",
-  "background_color": "#0a0c10",
-  "theme_color": "#0ea5e9",
+  "background_color": "#111113",
+  "theme_color": "#111113",
   "orientation": "portrait",
   "icons": [
     {
@@ -26,5 +26,7 @@
       "type": "image/png",
       "purpose": "any"
     }
-  ]
+  ],
+  "scope": "/",
+  "id": "/sistema"
 }
