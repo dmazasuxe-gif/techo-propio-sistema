@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { LandingContent, LandingConfig, BotCharacter } from '@/lib/landing_db';
-import { DEFAULT_LANDING_CONTENT, DEFAULT_NAV_LINKS } from '@/lib/landing_db';
+import { DEFAULT_LANDING_CONTENT, DEFAULT_NAV_LINKS, AVN_ANCHOR, mergeAvn, normalizeNavLinks } from '@/lib/landing_db';
+import type { AvnSection } from '@/lib/landing_db';
+import AvnEditor from './AvnEditor';
 import { EditableText } from './VisualEditor/EditableText';
 import { EditableImage } from './VisualEditor/EditableImage';
 import ChromaVideoAvatar from '@/app/components/ChromaVideoAvatar';
@@ -102,9 +104,11 @@ export function LandingCMS() {
             !l.label?.toLowerCase().includes('consulta') && 
             !l.href?.toLowerCase().includes('consulta')
           );
-          if (loadedLinks.length <= 3 && !loadedLinks.some((l: any) => l.label?.includes('Estándar') || l.href?.includes('estandar'))) {
+          if (loadedLinks.length <= 3 && !loadedLinks.some((l: any) => l.label?.includes('Estándar') || l.href?.includes('estandar') || l.href?.includes('proyectos-avn'))) {
             loadedLinks = DEFAULT_NAV_LINKS;
           }
+          const loadedAvn = mergeAvn(data.content.avn);
+          loadedLinks = normalizeNavLinks(loadedLinks, loadedAvn.navLabel, true);
 
           setConfig({
             ...DEFAULT_LANDING_CONTENT,
@@ -141,6 +145,7 @@ export function LandingCMS() {
               ...DEFAULT_LANDING_CONTENT.models3D!,
               ...(data.content.models3D || {})
             },
+            avn: loadedAvn,
             process: {
               ...DEFAULT_LANDING_CONTENT.process!,
               ...(data.content.process || {}),
@@ -151,7 +156,7 @@ export function LandingCMS() {
             footer: { 
               ...DEFAULT_LANDING_CONTENT.footer, 
               ...(data.content.footer || {}), 
-              links: data.content.footer?.links || DEFAULT_LANDING_CONTENT.footer.links, 
+              links: normalizeNavLinks(data.content.footer?.links || DEFAULT_LANDING_CONTENT.footer.links, loadedAvn.navLabel), 
               socialLinks: data.content.footer?.socialLinks || DEFAULT_LANDING_CONTENT.footer.socialLinks 
             },
             statusSearch: { 
@@ -385,7 +390,7 @@ export function LandingCMS() {
                 config.hero.enabled ?? true,
                 config.statusSearch.enabled ?? true,
                 config.services.enabled ?? true,
-                config.standard.enabled ?? true,
+                config.avn?.enabled ?? true,
                 config.models3D?.enabled ?? true,
                 config.process?.enabled ?? true,
                 config.projects.enabled ?? true,
@@ -485,14 +490,14 @@ export function LandingCMS() {
               />
             </label>
 
-            {/* El Estándar */}
+            {/* Proyectos AVN (reemplaza a "El Estándar") */}
             <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/80 border border-slate-700 hover:border-slate-500 cursor-pointer">
-              <span className="text-xs font-bold text-white">El Estándar Maza Quiroz</span>
+              <span className="text-xs font-bold text-white">Proyectos AVN (vivienda nueva)</span>
               <input 
                 type="checkbox" 
                 className="w-4 h-4 accent-[#e67e22]" 
-                checked={config.standard.enabled ?? true}
-                onChange={(e) => updateNestedConfig(['standard', 'enabled'], e.target.checked)}
+                checked={config.avn?.enabled ?? true}
+                onChange={(e) => updateNestedConfig(['avn'], (old: AvnSection | undefined) => ({ ...mergeAvn(old), enabled: e.target.checked }))}
               />
             </label>
 
@@ -1409,165 +1414,26 @@ export function LandingCMS() {
         )}
 
         {/* =======================================================================
-            6. EL ESTÁNDAR MAZA QUIROZ
+            6. PROYECTOS AVN (reemplaza a "El Estándar")
            ======================================================================= */}
-        {(config.standard.enabled ?? true) && (
-          <section className="w-full py-20 bg-[#f6f3f0] border-y border-[#c4c6cd]/60 px-4 md:px-8">
-            <div className="max-w-[1360px] mx-auto">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-                
-                {/* Left */}
-                <div className="lg:col-span-6">
-                  <span className="text-xs uppercase font-bold tracking-widest text-[#e67e22] block mb-2">
-                    <EditableText 
-                      value={config.standard.badgeText || "Garantía y Credibilidad"}
-                      onChange={(v) => updateNestedConfig(['standard', 'badgeText'], v)}
-                      fontFamily={config.fonts?.['standard.badgeText']}
-                      onFontChange={(f) => updateNestedConfig(['fonts', 'standard.badgeText'], f)}
-                      color={config.colors?.['standard.badgeText']}
-                      onColorChange={(c) => updateNestedConfig(['colors', 'standard.badgeText'], c)}
-                    />
-                  </span>
-
-                  <h2 className="text-3xl sm:text-4xl md:text-5xl font-black font-[family-name:var(--font-montserrat)] text-[#162839] tracking-tight mb-4">
-                    <EditableText 
-                      value={config.standard.titleHtml || "El Estándar Maza Quiroz"}
-                      onChange={(v) => updateNestedConfig(['standard', 'titleHtml'], v)}
-                      fontFamily={config.fonts?.['standard.titleHtml']}
-                      onFontChange={(f) => updateNestedConfig(['fonts', 'standard.titleHtml'], f)}
-                      color={config.colors?.['standard.titleHtml']}
-                      onColorChange={(c) => updateNestedConfig(['colors', 'standard.titleHtml'], c)}
-                    />
-                  </h2>
-                  <div className="w-16 h-1.5 bg-[#e67e22] mb-6"></div>
-
-                  <p className="text-slate-600 text-base md:text-lg leading-relaxed font-[family-name:var(--font-work-sans)] mb-10">
-                    <EditableText 
-                      value={config.standard.subtitle}
-                      onChange={(v) => updateNestedConfig(['standard', 'subtitle'], v)}
-                      fontFamily={config.fonts?.['standard.subtitle']}
-                      onFontChange={(f) => updateNestedConfig(['fonts', 'standard.subtitle'], f)}
-                      color={config.colors?.['standard.subtitle']}
-                      onColorChange={(c) => updateNestedConfig(['colors', 'standard.subtitle'], c)}
-                      multiline
-                    />
-                  </p>
-
-                  <div className="space-y-6">
-                    {(config.standard.items || []).map((pillar, pIdx) => {
-                      const Icon = iconMap[pillar.iconType] || Award;
-                      return (
-                        <div key={pIdx} className="flex items-start gap-4 p-5 rounded-2xl bg-white border border-[#c4c6cd]/50 shadow-sm relative group">
-                          <button 
-                            onClick={() => {
-                              const newItems = config.standard.items.filter((_, idx) => idx !== pIdx);
-                              updateNestedConfig(['standard', 'items'], newItems);
-                            }}
-                            className="absolute top-2 right-2 w-6 h-6 rounded-full bg-red-600 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                            title="Eliminar pilar"
-                          >×</button>
-
-                          <div className="w-12 h-12 rounded-xl bg-[#162839] text-[#fc8f34] flex items-center justify-center shrink-0 relative cursor-pointer">
-                            <Icon className="w-6 h-6" />
-                            <select 
-                              className="absolute inset-0 opacity-0 cursor-pointer"
-                              value={pillar.iconType}
-                              onChange={(e) => {
-                                const newItems = [...config.standard.items];
-                                newItems[pIdx].iconType = e.target.value;
-                                updateNestedConfig(['standard', 'items'], newItems);
-                              }}
-                            >
-                              {Object.keys(iconMap).map(k => <option key={k} value={k}>{k}</option>)}
-                            </select>
-                          </div>
-
-                          <div className="flex-1 pr-6">
-                            <h4 className="font-bold text-base md:text-lg font-[family-name:var(--font-montserrat)] text-[#162839] mb-1">
-                              <EditableText 
-                                value={pillar.title}
-                                onChange={(v) => {
-                                  const newItems = [...config.standard.items];
-                                  newItems[pIdx].title = v;
-                                  updateNestedConfig(['standard', 'items'], newItems);
-                                }}
-                                fontFamily={config.fonts?.[`standard.items.${pIdx}.title`]}
-                                onFontChange={(f) => updateNestedConfig(['fonts', `standard.items.${pIdx}.title`], f)}
-                                color={config.colors?.[`standard.items.${pIdx}.title`]}
-                                onColorChange={(c) => updateNestedConfig(['colors', `standard.items.${pIdx}.title`], c)}
-                              />
-                            </h4>
-                            <p className="text-xs md:text-sm text-slate-600 leading-relaxed font-[family-name:var(--font-work-sans)]">
-                              <EditableText 
-                                value={pillar.desc}
-                                onChange={(v) => {
-                                  const newItems = [...config.standard.items];
-                                  newItems[pIdx].desc = v;
-                                  updateNestedConfig(['standard', 'items'], newItems);
-                                }}
-                                fontFamily={config.fonts?.[`standard.items.${pIdx}.desc`]}
-                                onFontChange={(f) => updateNestedConfig(['fonts', `standard.items.${pIdx}.desc`], f)}
-                                color={config.colors?.[`standard.items.${pIdx}.desc`]}
-                                onColorChange={(c) => updateNestedConfig(['colors', `standard.items.${pIdx}.desc`], c)}
-                                multiline
-                              />
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    <button 
-                      onClick={() => {
-                        const newItems = [
-                          ...(config.standard.items || []),
-                          { iconType: 'Award', title: 'Nuevo Pilar Institucional', desc: 'Descripción del pilar de garantía.' }
-                        ];
-                        updateNestedConfig(['standard', 'items'], newItems);
-                      }}
-                      className="px-5 py-2 rounded-full bg-white border border-[#c4c6cd] text-[#162839] text-xs font-bold hover:bg-slate-50"
-                    >+ Añadir Pilar de Calidad</button>
-                  </div>
-
-                </div>
-
-                {/* Right Image */}
-                <div className="lg:col-span-6">
-                  <div className="relative rounded-3xl overflow-hidden arch-border shadow-2xl bg-slate-900 group">
-                    <EditableImage 
-                      src={config.standard.image}
-                      onUpload={(url) => updateNestedConfig(['standard', 'image'], url)}
-                      className="relative h-[480px] sm:h-[560px] w-full"
-                    >
-                      <img 
-                        src={config.standard.image} 
-                        alt="Planos y rigor de ingeniería" 
-                        className="w-full h-full object-cover"
-                      />
-                    </EditableImage>
-
-                    <div className="absolute bottom-6 left-6 right-6 p-6 rounded-2xl bg-[#162839]/95 backdrop-blur-md border border-white/10 text-white">
-                      <div className="flex items-center justify-between mb-1">
-                        <EditableText 
-                          value={config.standard.qualityBadgeTitle || "Control de Calidad Riguroso"}
-                          onChange={(v) => updateNestedConfig(['standard', 'qualityBadgeTitle'], v)}
-                          className="text-xs uppercase tracking-wider font-bold text-[#fc8f34]"
-                        />
-                        <span className="text-[11px] font-mono text-slate-300">ISO / RNE</span>
-                      </div>
-                      <div className="font-bold text-sm md:text-base font-[family-name:var(--font-montserrat)]">
-                        <EditableText 
-                          value={config.standard.qualityBadgeSubtitle || "Ensayos de probeta de concreto y resistencia..."}
-                          onChange={(v) => updateNestedConfig(['standard', 'qualityBadgeSubtitle'], v)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          </section>
+        {(config.avn?.enabled ?? true) && (
+          <AvnEditor
+            avn={mergeAvn(config.avn)}
+            onChange={(next) => {
+              setConfig((prev) => {
+                if (!prev) return prev;
+                // El texto del botón del menú sigue al nombre que se elija aquí
+                const relabel = (links: { label: string; href: string }[]) =>
+                  links.map((l) => ((l.href || '').trim().toLowerCase() === AVN_ANCHOR ? { ...l, label: next.navLabel || l.label } : l));
+                return {
+                  ...prev,
+                  avn: next,
+                  nav: { ...prev.nav, links: relabel(prev.nav.links || []) },
+                  footer: { ...prev.footer, links: relabel(prev.footer.links || []) },
+                };
+              });
+            }}
+          />
         )}
 
         {/* =======================================================================

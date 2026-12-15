@@ -11,11 +11,12 @@ import {
   Sparkles, MapPin, BadgeCheck, FileText, Check, ArrowUpRight, Menu, Box
 } from 'lucide-react';
 import type { LandingContent, LandingConfig } from '@/lib/landing_db';
-import { DEFAULT_LANDING_CONTENT } from '@/lib/landing_db';
+import { DEFAULT_LANDING_CONTENT, mergeAvn, normalizeNavLinks } from '@/lib/landing_db';
+import AvnSection from '@/app/components/landing/AvnSection';
 import { getExpedienteStatusBadge } from '@/lib/status-helper';
 import LandingChatbot from '@/app/components/LandingChatbot';
 import ModelosViviendaSection from '@/app/components/3d/ModelosViviendaSection';
-import { Chip, Container, EASE_OUT_EXPO, PillLink, RevealText, Rise, RollText, RollingNumber, SectionHead } from '@/app/components/landing/ui';
+import { Chip, Container, EASE_OUT_EXPO, PillLink, Rise, RollText, RollingNumber, SectionHead } from '@/app/components/landing/ui';
 
 const iconMap: Record<string, LucideIcon> = {
   Ruler, Building2, Hammer, ArrowRight, ShieldCheck, Clock, Award,
@@ -167,7 +168,12 @@ export default function LandingPage() {
             ...DEFAULT_LANDING_CONTENT,
             ...data.content,
             topBar: { ...DEFAULT_LANDING_CONTENT.topBar!, ...(data.content.topBar || {}) },
-            nav: { ...DEFAULT_LANDING_CONTENT.nav, ...(data.content.nav || {}) },
+            nav: {
+              ...DEFAULT_LANDING_CONTENT.nav,
+              ...(data.content.nav || {}),
+              links: normalizeNavLinks(data.content.nav?.links || DEFAULT_LANDING_CONTENT.nav.links, mergeAvn(data.content.avn).navLabel, true),
+            },
+            avn: mergeAvn(data.content.avn),
             hero: { 
               ...DEFAULT_LANDING_CONTENT.hero, 
               ...(data.content.hero || {}),
@@ -328,12 +334,13 @@ export default function LandingPage() {
 
 
   const heroImages = config?.hero?.images?.length ? config.hero.images : ["https://images.unsplash.com/photo-1541888081622-15cb343d3b40?q=80&w=2070&auto=format&fit=crop"];
-  const bandImage = config.standard?.image || heroImages[0];
+  const bandImage = heroImages[0];
   // Una sección que no se muestra (apagada en el CMS o sin datos) no debe tener enlace en el menú
   const models3DOn = (config.models3D?.enabled ?? true) && models3DCount !== 0;
   const hiddenSections: Record<string, boolean> = {
     '#servicios': !(config.services?.enabled ?? true),
-    '#estandar': !(config.standard?.enabled ?? true),
+    '#estandar': true, // sección retirada: la reemplaza Proyectos AVN
+    '#proyectos-avn': !(config.avn?.enabled ?? true),
     '#modelos-3d': !models3DOn,
     '#proceso': !(config.process?.enabled ?? true),
     '#proyectos': !(config.projects?.enabled ?? true),
@@ -1068,72 +1075,14 @@ export default function LandingPage() {
           </section>
         )}
 
-        {/* ================= EL ESTÁNDAR (calidad) ================= */}
-        {(config.standard?.enabled ?? true) && (
-          <section className="scroll-mt-24 py-20 sm:py-28" id="estandar">
-            <Container>
-              <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16">
-                <div className="lg:col-span-6">
-                  <div className="relative overflow-hidden rounded-[32px] bg-ink lg:sticky lg:top-24">
-                    <div className="relative aspect-[4/5] w-full sm:aspect-[5/4] lg:aspect-[4/5]">
-                      <img
-                        src={bandImage}
-                        alt="Control de calidad en obra de Constructora Maza Quiroz"
-                        className="h-full w-full object-cover"
-                        loading="lazy"
-                        onError={(e) => { if (e.currentTarget.src !== heroImages[0]) e.currentTarget.src = heroImages[0]; }}
-                      />
-                      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(17,17,19,0)_50%,rgba(17,17,19,0.6)_100%)]" />
-                    </div>
-                    <div className="absolute inset-x-3 bottom-3 rounded-[24px] bg-white p-5 sm:inset-x-4 sm:bottom-4 sm:p-6">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-accent" style={getStyle('standard.qualityBadgeTitle')}>
-                          {config.standard?.qualityBadgeTitle || "Control de calidad"}
-                        </p>
-                        <span className="text-[12px] font-medium text-ink-soft">RNE</span>
-                      </div>
-                      <p className="mt-1.5 text-[16px] font-medium leading-[1.4] tracking-[-0.01em]" style={getStyle('standard.qualityBadgeSubtitle')}>
-                        {config.standard?.qualityBadgeSubtitle || "Ensayos de probeta de concreto y resistencia de compresión en cada vaciado."}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-6 lg:pt-2">
-                  <Chip style={getStyle('standard.badgeText')}>{config.standard.badgeText || "Garantía"}</Chip>
-                  <h2 className="mt-5 text-balance text-[34px] font-medium leading-[1.06] tracking-[-0.03em] sm:text-[44px] lg:text-[52px]" style={getStyle('standard.titleHtml')}>
-                    {config.standard.titleHtml || "El estándar Maza Quiroz"}
-                  </h2>
-                  <RevealText
-                    text={config.standard.subtitle || "No solo construimos paredes; diseñamos estabilidad para tu familia."}
-                    className="mt-6 text-pretty text-[20px] font-medium leading-[1.45] tracking-[-0.015em] text-ink sm:text-[24px]"
-                    style={getStyle('standard.subtitle')}
-                  />
-
-                  <ul className="mt-10 border-t border-ink/[0.1]">
-                    {(config.standard?.items || []).map((pillar, pIdx) => {
-                      const Icon = iconMap[pillar.iconType] || Award;
-                      return (
-                        <li key={pIdx} className="flex gap-5 border-b border-ink/[0.1] py-6">
-                          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white text-ink">
-                            <Icon className="size-5" strokeWidth={1.75} />
-                          </span>
-                          <div>
-                            <h3 className="text-[18px] font-medium leading-[1.3] tracking-[-0.015em]" style={getStyle(`standard.items.${pIdx}.title`)}>
-                              {pillar.title}
-                            </h3>
-                            <p className="mt-1.5 text-[15px] leading-[1.65] text-ink-soft" style={getStyle(`standard.items.${pIdx}.desc`)}>
-                              {pillar.desc}
-                            </p>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </div>
-            </Container>
-          </section>
+        {/* ================= PROYECTOS AVN (reemplaza a "El Estándar") ================= */}
+        {(config.avn?.enabled ?? true) && (
+          <AvnSection
+            avn={mergeAvn(config.avn)}
+            getStyle={getStyle}
+            wppLink={wppLink}
+            onWhatsApp={() => trackInteraction('whatsapp_avn')}
+          />
         )}
 
         {/* ================= MODELOS 3D (visor intacto) ================= */}

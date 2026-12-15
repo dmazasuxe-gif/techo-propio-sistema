@@ -44,7 +44,8 @@ Panel: la clase `.theme-sistema` redefine `slate-*` (superficies tinta) y `sky-*
 - `PillLink`: botón píldora con un círculo de icono que gira -45° al pasar el mouse. Variantes: `light`, `dark`, `glass` (solo sobre foto) y `accent`.
 - `RollText`: el texto del botón rueda hacia arriba al pasar el mouse.
 - `RollingNumber`: dígitos rodantes para las cifras del CMS (`hero.stats`, `services.items[].statNum`).
-- `RevealText`: revela la declaración de "El Estándar" palabra por palabra con el scroll.
+- `RevealText`: revela un texto palabra por palabra con el scroll (disponible; hoy no se usa en ninguna sección).
+- `AvnSection` (`app/components/landing/AvnSection.tsx`): proyectos de vivienda nueva, con botones píldora a PDF, imágenes, videos o enlaces.
 - `Rise`: aparición suave al entrar en pantalla.
 
 ## Movimiento
@@ -55,7 +56,14 @@ Panel: la clase `.theme-sistema` redefine `slate-*` (superficies tinta) y `sky-*
 
 ## Estructura de la portada (ids del menú, no cambiar)
 
-`#consulta-estado` · `#servicios` · `#estandar` · `#modelos-3d` · `#proceso` (incluye la banda con foto) · `#proyectos` · `#nosotros` · `#contacto`
+`#consulta-estado` · `#servicios` · `#proyectos-avn` · `#modelos-3d` · `#proceso` (incluye la banda con foto) · `#proyectos` · `#nosotros` · `#contacto`
+
+## Proyectos AVN (reemplaza a "El Estándar")
+
+- Datos en `content.avn` (`AvnSection` en `lib/landing_db.ts`): textos de la sección y lista de proyectos, cada uno con foto, estado, ubicación, descripción y recursos (`pdf` | `image` | `video` | `link`).
+- Los enlaces antiguos a `#estandar` del menú y del pie se convierten solos a `#proyectos-avn` (`normalizeNavLinks`).
+- Se edita en Sistema → Contenido de la web (`AvnEditor.tsx`). Los archivos suben directo a Supabase (bucket `modelos-3d`, carpeta `avn/`) con `/api/storage/signed-upload` y `purpose: "avn"`.
+- Sin proyectos, la web muestra el mensaje `emptyText` con un botón de WhatsApp.
 
 ## Navegación del panel (`NAV_GROUPS` en `Sidebar.tsx`)
 

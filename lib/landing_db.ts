@@ -60,6 +60,8 @@ export interface LandingContent {
   models3D?: {
     enabled: boolean;
   };
+  /** Proyectos de Adquisición de Vivienda Nueva (AVN): reemplaza a la sección "El Estándar" */
+  avn?: AvnSection;
   process?: {
     enabled: boolean;
     badgeText: string;
@@ -126,6 +128,74 @@ export interface LandingContent {
   };
 }
 
+export type AvnResourceType = 'pdf' | 'image' | 'video' | 'link';
+
+export interface AvnResource {
+  label: string;
+  url: string;
+  type: AvnResourceType;
+}
+
+export interface AvnProject {
+  title: string;
+  status?: string;      // ej. "En preventa", "Próximamente", "Últimas unidades"
+  location?: string;
+  desc: string;
+  image?: string;
+  resources: AvnResource[];
+}
+
+export interface AvnSection {
+  enabled: boolean;
+  navLabel?: string;    // texto del botón en el menú
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  emptyText?: string;   // mensaje cuando todavía no hay proyectos publicados
+  projects: AvnProject[];
+}
+
+export const AVN_ANCHOR = '#proyectos-avn';
+
+export const DEFAULT_AVN: AvnSection = {
+  enabled: true,
+  navLabel: 'Proyectos AVN',
+  badgeText: 'Vivienda nueva',
+  title: 'Proyectos de Adquisición de Vivienda Nueva',
+  subtitle: 'Conoce nuestros proyectos de vivienda nueva del programa Techo Propio (AVN). Revisa planos, fotos y videos de cada proyecto.',
+  emptyText: 'Muy pronto publicaremos aquí nuestros proyectos de vivienda nueva. Escríbenos y te avisamos apenas estén disponibles.',
+  projects: [],
+};
+
+/**
+ * El antiguo enlace "#estandar" se convierte en el enlace de Proyectos AVN.
+ * Con insertIfMissing, el menú principal siempre tendrá el enlace AVN.
+ */
+export function normalizeNavLinks(
+  links: { label: string; href: string }[],
+  avnLabel: string = DEFAULT_AVN.navLabel!,
+  insertIfMissing = false
+): { label: string; href: string }[] {
+  const out = links.map((l) =>
+    (l.href || '').trim().toLowerCase() === '#estandar' ? { label: avnLabel, href: AVN_ANCHOR } : l
+  );
+  if (insertIfMissing && !out.some((l) => (l.href || '').trim().toLowerCase() === AVN_ANCHOR)) {
+    const after = out.findIndex((l) => (l.href || '').trim().toLowerCase() === '#servicios');
+    out.splice(after >= 0 ? after + 1 : 0, 0, { label: avnLabel, href: AVN_ANCHOR });
+  }
+  return out;
+}
+
+export function mergeAvn(raw: Partial<AvnSection> | undefined): AvnSection {
+  return {
+    ...DEFAULT_AVN,
+    ...(raw || {}),
+    projects: Array.isArray(raw?.projects)
+      ? raw!.projects.map((p) => ({ ...p, resources: Array.isArray(p?.resources) ? p.resources : [] }))
+      : [],
+  };
+}
+
 export interface LandingConfig {
   id: number;
   content: LandingContent;
@@ -134,7 +204,7 @@ export interface LandingConfig {
 
 export const DEFAULT_NAV_LINKS = [
   { label: "Servicios", href: "#servicios" },
-  { label: "El Estándar", href: "#estandar" },
+  { label: "Proyectos AVN", href: "#proyectos-avn" },
   { label: "Modelos 3D", href: "#modelos-3d" },
   { label: "Paso a Paso", href: "#proceso" },
   { label: "Obras Entregadas", href: "#proyectos" },
@@ -205,6 +275,7 @@ export const DEFAULT_LANDING_CONTENT: LandingContent = {
   models3D: {
     enabled: true
   },
+  avn: DEFAULT_AVN,
   process: {
     enabled: true,
     badgeText: "Paso a Paso",
@@ -326,9 +397,11 @@ export async function getLandingConfig(db: SupabaseClient = supabase): Promise<L
   );
 
   // If links are only the legacy 3 links or missing sections, upgrade to default 6 links
-  if (cleanedLinks.length <= 3 && !cleanedLinks.some((l: any) => l.label.includes('Estándar') || l.href.includes('estandar'))) {
+  if (cleanedLinks.length <= 3 && !cleanedLinks.some((l: any) => l.label.includes('Estándar') || l.href.includes('estandar') || l.href.includes('proyectos-avn'))) {
     cleanedLinks = DEFAULT_NAV_LINKS;
   }
+  const avnMerged = mergeAvn(data.content.avn);
+  cleanedLinks = normalizeNavLinks(cleanedLinks, avnMerged.navLabel, true);
 
   // Merge loaded content with default content to ensure missing keys are present
   const mergedContent: LandingContent = {
@@ -377,6 +450,7 @@ export async function getLandingConfig(db: SupabaseClient = supabase): Promise<L
       ...DEFAULT_LANDING_CONTENT.models3D!,
       ...(data.content.models3D || {})
     },
+    avn: avnMerged,
     process: {
       ...DEFAULT_LANDING_CONTENT.process!,
       ...(data.content.process || {}),
@@ -415,7 +489,7 @@ export async function getLandingConfig(db: SupabaseClient = supabase): Promise<L
       ...(data.content.footer || {}),
       subtitle: data.content.footer?.subtitle || DEFAULT_LANDING_CONTENT.footer.subtitle,
       accreditationNote: data.content.footer?.accreditationNote || DEFAULT_LANDING_CONTENT.footer.accreditationNote,
-      links: Array.isArray(data.content.footer?.links) ? data.content.footer.links : DEFAULT_LANDING_CONTENT.footer.links,
+      links: normalizeNavLinks(Array.isArray(data.content.footer?.links) ? data.content.footer.links : DEFAULT_LANDING_CONTENT.footer.links, avnMerged.navLabel),
       socialLinks: Array.isArray(data.content.footer?.socialLinks) ? data.content.footer.socialLinks : DEFAULT_LANDING_CONTENT.footer.socialLinks
     },
     chatbot: {
