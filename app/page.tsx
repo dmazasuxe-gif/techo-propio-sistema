@@ -263,7 +263,9 @@ export default function LandingPage() {
 
   const wppText = config?.hero?.whatsappMessage || "Hola, deseo información para postular al Bono Techo Propio con Constructora Maza Quiroz.";
   const formattedPhone = (config?.hero?.phone || '').replace(/\D/g,'');
-  const wppLink = `https://wa.me/51${formattedPhone}?text=${encodeURIComponent(wppText)}`;
+  // El CMS puede guardar el número con o sin el código de Perú (+51): no duplicarlo
+  const wppNumber = formattedPhone.length === 11 && formattedPhone.startsWith('51') ? formattedPhone : `51${formattedPhone}`;
+  const wppLink = `https://wa.me/${wppNumber}?text=${encodeURIComponent(wppText)}`;
 
   // Announcement Carousel
   const [announcementImageIndex, setAnnouncementImageIndex] = useState(0);
@@ -573,7 +575,7 @@ export default function LandingPage() {
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-4">
-              <a href={`tel:${formattedPhone}`} className="tabular hidden hover:text-ink md:inline" style={getStyle('hero.phone')}>
+              <a href={`tel:+${wppNumber}`} className="tabular hidden hover:text-ink md:inline" style={getStyle('hero.phone')}>
                 {config.hero.phone}
               </a>
               <span className="rounded-full bg-ink/[0.05] px-2.5 py-0.5 font-medium text-ink" style={getStyle('topBar.subsidioText')}>
@@ -732,7 +734,7 @@ export default function LandingPage() {
                 Postular por WhatsApp
               </a>
               <p className="text-center text-[14px] text-white/60">
-                Central: <a href={`tel:${formattedPhone}`} className="tabular font-medium text-white hover:underline">{config.hero.phone}</a>
+                Central: <a href={`tel:+${wppNumber}`} className="tabular font-medium text-white hover:underline">{config.hero.phone}</a>
               </p>
             </div>
           </motion.div>
@@ -1345,7 +1347,7 @@ export default function LandingPage() {
                 <div className="mt-5 space-y-3 text-[15px] text-white/80">
                   <p className="flex items-center gap-2.5">
                     <PhoneCall className="size-4 shrink-0 text-accent-soft" aria-hidden="true" />
-                    <a href={`tel:${formattedPhone}`} className="tabular font-medium text-white hover:underline" style={getStyle('hero.phone')}>{config.hero.phone}</a>
+                    <a href={`tel:+${wppNumber}`} className="tabular font-medium text-white hover:underline" style={getStyle('hero.phone')}>{config.hero.phone}</a>
                   </p>
                   {config.footer.email && (
                     <p className="flex items-center gap-2.5">
