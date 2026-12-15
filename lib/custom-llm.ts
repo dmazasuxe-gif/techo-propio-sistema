@@ -4,7 +4,8 @@ export async function customGenerateText(options: {
   system: string,
   messages: CoreMessage[],
   tools: any[],
-  maxSteps?: number
+  maxSteps?: number,
+  maxTokens?: number
 }) {
   const currentMessages: any[] = [
     { role: 'system', content: options.system },
@@ -27,6 +28,7 @@ export async function customGenerateText(options: {
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: currentMessages,
+        ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
         tools: options.tools.map(t => ({
           type: "function",
           function: {

@@ -42,3 +42,15 @@ next-env.d.ts
 
 .vercel
 .env*.local
+
+# ── Nunca subir datos personales, sesiones ni secretos ──
+/data/
+/public/uploads/
+.vercel-env-tmp*
+*.secret
+*.key
+eslint_report.json
+eslint_utf8.json
+pdf_history.txt
+logs.json
+sync*.txt

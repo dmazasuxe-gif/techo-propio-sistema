@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import * as OTPAuth from 'otpauth';
 import bcrypt from 'bcryptjs';
+import { createSessionToken, isSessionConfigured, SESSION_COOKIE, sessionCookieOptions } from '@/lib/auth-session';
 
 export async function POST(request: Request) {
   try {
@@ -12,9 +13,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: 'Faltan campos obligatorios' }, { status: 400 });
     }
 
+    if (typeof password !== 'string' || password.length < 10) {
+      return NextResponse.json({ success: false, message: 'La contraseña debe tener al menos 10 caracteres' }, { status: 400 });
+    }
+
     const adminSecret = process.env.ADMIN_TOTP_SECRET;
 
-    if (!adminSecret) {
+    if (!adminSecret || !isSessionConfigured()) {
       console.error("ADMIN_TOTP_SECRET no está configurado en las variables de entorno.");
       return NextResponse.json({ success: false, message: 'Error de configuración del sistema (Falta clave de seguridad)' }, { status: 500 });
     }
@@ -67,9 +72,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: 'Error al registrar el usuario en la base de datos' }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, user: data });
-  } catch (err: any) {
+    const token = await createSessionToken({ id: data.id, username: data.username });
+    const response = NextResponse.json({ success: true, user: { id: data.id, username: data.username, email: data.email } });
+    response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions);
+    return response;
+  } catch (err) {
     console.error("Auth register error:", err);
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: 'Error al registrar el usuario' }, { status: 500 });
   }
 }

@@ -67,21 +67,25 @@ export default function ModelosViviendaAdmin() {
 
     try {
       setUploadProgress({ type, progress: 10 });
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-      const filePath = `${fileName}`;
+      // 1. El servidor (con sesión) entrega un permiso de subida de un solo uso
+      const signRes = await fetch('/api/storage/signed-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: file.name }),
+      });
+      const signed = await signRes.json();
+      if (!signRes.ok) throw new Error(signed.error || 'No se pudo preparar la subida');
 
+      // 2. El navegador sube el archivo directo a Supabase con ese permiso
       setUploadProgress({ type, progress: 50 });
-      const { data, error } = await supabase.storage
+      const { error } = await supabase.storage
         .from('modelos-3d')
-        .upload(filePath, file, { cacheControl: '3600', upsert: false });
+        .uploadToSignedUrl(signed.path, signed.token, file, { cacheControl: '3600' });
 
       if (error) throw error;
       setUploadProgress({ type, progress: 90 });
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('modelos-3d')
-        .getPublicUrl(filePath);
+      const publicUrl: string = signed.publicUrl;
 
       setEditingModelo(prev => {
         if (!prev) return prev;

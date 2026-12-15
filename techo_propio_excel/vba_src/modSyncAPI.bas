@@ -1,6 +1,16 @@
 Attribute VB_Name = "modSyncAPI"
 Option Explicit
 
+' La clave NO se escribe en el archivo: se lee de la variable de entorno de Windows
+' TECHO_PROPIO_API_KEY (debe ser igual a EXCEL_API_KEY en Vercel).
+' Para crearla, en PowerShell: [Environment]::SetEnvironmentVariable("TECHO_PROPIO_API_KEY", "tu-clave", "User")
+Private Function ObtenerClaveAPI() As String
+    ObtenerClaveAPI = Environ("TECHO_PROPIO_API_KEY")
+    If Len(ObtenerClaveAPI) = 0 Then
+        MsgBox "Falta la variable de entorno TECHO_PROPIO_API_KEY con la clave de la API.", vbExclamation
+    End If
+End Function
+
 ' ==========================================
 ' MODULO: modSyncAPI
 ' PROPOSITO: Enviar datos de Excel a Next.js API
@@ -181,7 +191,7 @@ Public Sub SincronizarConAPI()
     
     http.Open "POST", url, False
     http.setRequestHeader "Content-Type", "application/json"
-    http.setRequestHeader "x-api-key", "excel_secret_key_2026"
+    http.setRequestHeader "x-api-key", ObtenerClaveAPI()
     
     On Error GoTo ErrHTTP
     http.send jsonString
@@ -340,7 +350,7 @@ Public Sub DescargarDesdeWeb()
     url = "https://mazaquiroz.com/api/exportar-excel"
     
     http.Open "GET", url, False
-    http.setRequestHeader "x-api-key", "excel_secret_key_2026"
+    http.setRequestHeader "x-api-key", ObtenerClaveAPI()
     http.send
     
     If http.Status <> 200 Then

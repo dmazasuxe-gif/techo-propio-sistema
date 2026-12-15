@@ -61,6 +61,7 @@ const VIEW_META: Record<
 
 export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [beneficiarios, setBeneficiarios] = useState<Beneficiario[]>(BENEFICIARIOS_INICIALES);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingBeneficiaryForForm, setEditingBeneficiaryForForm] = useState<Beneficiario | null>(null);
@@ -164,20 +165,26 @@ export default function Home() {
     }
   }, []);
 
+  // La sesión vive en una cookie httpOnly: el servidor es quien decide si es válida.
   useEffect(() => {
-    loadBeneficiarios();
-    const storedLogin = localStorage.getItem("techo-propio-logged-in");
-    if (storedLogin === "true") {
-      setIsLoggedIn(true);
-    }
+    localStorage.removeItem("techo-propio-logged-in"); // marca antigua, ya no se usa
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => {
+        if (res.ok) {
+          setIsLoggedIn(true);
+          loadBeneficiarios();
+        }
+      })
+      .catch(() => {})
+      .finally(() => setAuthChecked(true));
   }, [loadBeneficiarios]);
 
   const handleLoginStatus = (status: boolean) => {
     setIsLoggedIn(status);
     if (status) {
-      localStorage.setItem("techo-propio-logged-in", "true");
+      loadBeneficiarios();
     } else {
-      localStorage.removeItem("techo-propio-logged-in");
+      fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     }
   };
 
@@ -222,6 +229,10 @@ export default function Home() {
   const nextAutoId = `REG-${String(beneficiarios.length + 1).padStart(4, "0")}`;
   const currentViewMeta = VIEW_META[activeNavView] || { label: "Panel", icon: Sparkles };
   const CurrentViewIcon = currentViewMeta.icon;
+
+  if (!authChecked) {
+    return <div className="h-[100svh] w-full bg-slate-950" aria-busy="true" />;
+  }
 
   if (!isLoggedIn) {
     return <LoginScreen onLogin={() => handleLoginStatus(true)} />;

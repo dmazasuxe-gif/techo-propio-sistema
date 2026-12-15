@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, addPlano, deletePlano } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 
 // GET — return all planos
 export async function GET() {

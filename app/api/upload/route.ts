@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 
 async function ensureBucketExists(bucketName: string) {
   // Try to list objects to verify bucket exists
@@ -23,7 +23,9 @@ export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    const subfolder = (formData.get("subfolder") as string) || "documentos";
+    const rawSubfolder = (formData.get("subfolder") as string) || "documentos";
+    // Solo letras, números, guiones y "/" (sin "..") para no escribir fuera de la carpeta prevista
+    const subfolder = rawSubfolder.replace(/[^a-zA-Z0-9_\-/]/g, "_").replace(/\.\.+/g, "").replace(/^\/+|\/+$/g, "") || "documentos";
 
     if (!file) {
       return NextResponse.json({ error: "No se envió ningún archivo." }, { status: 400 });

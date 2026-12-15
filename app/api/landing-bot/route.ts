@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { customGenerateText } from '@/lib/custom-llm';
 import { getLandingConfig } from '@/lib/landing_db';
+import { supabaseAdmin } from '@/lib/supabase-admin';
 import { CoreMessage } from '@/lib/session-store';
 
 export async function POST(req: Request) {
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
     }
 
     // Obtener la configuración actual de la landing page para el System Prompt
-    const configData = await getLandingConfig();
+    const configData = await getLandingConfig(supabaseAdmin);
     const content = configData ? configData.content : null;
 
     if (!content) {
@@ -75,17 +76,26 @@ export async function POST(req: Request) {
     `;
 
     // Filtramos y transformamos los mensajes para asegurarnos que tengan el formato correcto
-    const coreMessages: CoreMessage[] = messages.map((m: any) => ({
-      role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content
-    }));
+    // Solo texto, últimos 12 mensajes y máximo 1000 caracteres cada uno (evita abuso del crédito de OpenAI)
+    const coreMessages: CoreMessage[] = messages
+      .slice(-12)
+      .filter((m: any) => m && typeof m.content === 'string' && m.content.trim().length > 0)
+      .map((m: any) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content.slice(0, 1000)
+      }));
+
+    if (coreMessages.length === 0) {
+      return NextResponse.json({ error: 'Invalid messages array' }, { status: 400 });
+    }
 
     // Llamamos a nuestro LLM personalizado (sin pasar ninguna tool, para mantenerlo seguro)
     const result = await customGenerateText({
       system: systemPrompt,
       messages: coreMessages,
       tools: [], // SIN HERRAMIENTAS por seguridad
-      maxSteps: 1
+      maxSteps: 1,
+      maxTokens: 600
     });
 
     return NextResponse.json({ text: result.text });

@@ -1,70 +1,105 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth-session';
 
-// Basic in-memory rate limiting map
-// This works per-instance. For serverless it's a best-effort rate limiter.
-const rateLimitMap = new Map<string, { count: number; lastReset: number }>();
+// ─────────────────────────────────────────────────────────────────────────────
+// Rutas de la API que NO necesitan sesión. Todo lo demás bajo /api exige la
+// cookie de sesión firmada. Si agregas una ruta pública nueva, añádela aquí.
+// ─────────────────────────────────────────────────────────────────────────────
+type PublicRule = { path: string; methods: string[] };
 
-const RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 60;
+const PUBLIC_API: PublicRule[] = [
+  { path: '/api/auth/login', methods: ['POST'] },
+  { path: '/api/auth/register', methods: ['POST'] }, // protegida por código TOTP
+  { path: '/api/auth/session', methods: ['GET'] },
+  { path: '/api/auth/logout', methods: ['POST'] },
+  { path: '/api/landing-config', methods: ['GET'] }, // contenido de la portada
+  { path: '/api/modelos-vivienda', methods: ['GET'] }, // modelos 3D de la portada
+  { path: '/api/landing-bot', methods: ['POST'] }, // chatbot de la portada
+  { path: '/api/consulta-estado', methods: ['GET'] }, // "Consulta tu DNI" de la portada
+  // Protegidas por su propia clave (x-api-key) para la macro de Excel:
+  { path: '/api/sync-excel', methods: ['POST'] },
+  { path: '/api/exportar-excel', methods: ['GET'] },
+];
 
-export function proxy(request: NextRequest) {
-  // Solo aplicar rate limiting a las rutas de API
-  if (request.nextUrl.pathname.startsWith('/api/')) {
-    // Intentar obtener la IP del usuario
-    let ip = request.headers.get('x-real-ip') ?? request.headers.get('x-forwarded-for') ?? 'unknown-ip';
-    
-    // Si la IP viene como lista (x-forwarded-for puede ser una lista), tomar la primera
-    if (ip.includes(',')) {
-      ip = ip.split(',')[0].trim();
-    }
+// Límites por IP y por minuto. Es en memoria (por instancia de Vercel): frena abusos
+// simples, pero para un límite global usa Vercel KV / Upstash.
+const WINDOW_MS = 60_000;
+const LIMITS: Record<string, number> = {
+  '/api/auth/login': 10,
+  '/api/auth/register': 5,
+  '/api/landing-bot': 20,
+  '/api/consulta-estado': 10,
+};
+const DEFAULT_LIMIT = 120;
 
-    const now = Date.now();
-    const rateLimitData = rateLimitMap.get(ip);
+const hits = new Map<string, { count: number; start: number }>();
 
-    if (rateLimitData) {
-      // Si ya pasó la ventana de tiempo, resetear el conteo
-      if (now - rateLimitData.lastReset > RATE_LIMIT_WINDOW_MS) {
-        rateLimitMap.set(ip, { count: 1, lastReset: now });
-      } else {
-        // Incrementar el conteo
-        rateLimitData.count += 1;
-        
-        if (rateLimitData.count > MAX_REQUESTS_PER_WINDOW) {
-          console.warn(`Rate limit excedido para IP: ${ip}`);
-          return new NextResponse(
-            JSON.stringify({ error: "Demasiadas peticiones. Por favor, intenta de nuevo más tarde." }),
-            { 
-              status: 429, 
-              headers: { 
-                'Content-Type': 'application/json',
-                'Retry-After': Math.ceil((RATE_LIMIT_WINDOW_MS - (now - rateLimitData.lastReset)) / 1000).toString()
-              } 
-            }
-          );
-        }
-      }
-    } else {
-      // Primera vez que se ve esta IP
-      rateLimitMap.set(ip, { count: 1, lastReset: now });
-    }
+function getClientIp(request: NextRequest): string {
+  // En Vercel, x-real-ip la pone la plataforma y el cliente no puede falsificarla.
+  return (
+    request.headers.get('x-real-ip') ??
+    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ??
+    'unknown-ip'
+  );
+}
 
-    // Para evitar que el Map crezca indefinidamente en memoria (Memory leak en servidores persistentes)
-    // Limpiamos si crece demasiado.
-    if (Math.random() < 0.1 && rateLimitMap.size > 10000) {
-      const expirationTime = now - RATE_LIMIT_WINDOW_MS;
-      for (const [key, data] of rateLimitMap.entries()) {
-        if (data.lastReset < expirationTime) {
-          rateLimitMap.delete(key);
-        }
-      }
+function rateLimited(request: NextRequest, pathname: string): number | null {
+  const limit = LIMITS[pathname] ?? DEFAULT_LIMIT;
+  const key = `${getClientIp(request)}|${LIMITS[pathname] ? pathname : '*'}`;
+  const now = Date.now();
+  const entry = hits.get(key);
+
+  if (!entry || now - entry.start > WINDOW_MS) {
+    hits.set(key, { count: 1, start: now });
+  } else if (++entry.count > limit) {
+    return Math.ceil((WINDOW_MS - (now - entry.start)) / 1000);
+  }
+
+  if (hits.size > 10_000) {
+    for (const [k, v] of hits) if (now - v.start > WINDOW_MS) hits.delete(k);
+  }
+  return null;
+}
+
+function isPublic(pathname: string, method: string): boolean {
+  return PUBLIC_API.some((rule) => rule.path === pathname && rule.methods.includes(method));
+}
+
+function json(status: number, error: string, headers: Record<string, string> = {}) {
+  return NextResponse.json({ error }, { status, headers });
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const method = request.method.toUpperCase();
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+
+  const retryAfter = rateLimited(request, normalized);
+  if (retryAfter !== null) {
+    return json(429, 'Demasiadas peticiones. Intenta de nuevo en un momento.', { 'Retry-After': String(retryAfter) });
+  }
+
+  if (method === 'OPTIONS' || isPublic(normalized, method)) {
+    return NextResponse.next();
+  }
+
+  const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) {
+    return json(401, 'No autorizado. Inicia sesión.');
+  }
+
+  // Defensa CSRF: las peticiones que modifican datos deben venir de este mismo sitio.
+  if (!['GET', 'HEAD'].includes(method)) {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== request.nextUrl.origin) {
+      return json(403, 'Origen no permitido.');
     }
   }
 
   return NextResponse.next();
 }
 
-// Configurar sobre qué rutas se ejecuta el middleware
 export const config = {
   matcher: '/api/:path*',
 };

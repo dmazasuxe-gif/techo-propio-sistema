@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
+import { isValidExcelApiKey } from '@/lib/api-key';
 
 export async function POST(request: Request) {
   try {
     // 1. Verificación de Seguridad (API_KEY)
-    const apiKey = request.headers.get('x-api-key');
-    const expectedKey = process.env.EXCEL_API_KEY || 'excel_secret_key_2026';
-    
-    if (apiKey !== expectedKey) {
+    if (!isValidExcelApiKey(request)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

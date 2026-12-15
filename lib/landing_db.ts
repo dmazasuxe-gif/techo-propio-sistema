@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
 export interface BotCharacter {
@@ -300,8 +301,8 @@ export const DEFAULT_LANDING_CONTENT: LandingContent = {
   colors: {}
 };
 
-export async function getLandingConfig(): Promise<LandingConfig | null> {
-  const { data, error } = await supabase
+export async function getLandingConfig(db: SupabaseClient = supabase): Promise<LandingConfig | null> {
+  const { data, error } = await db
     .from('landing_config')
     .select('*')
     .eq('id', 1)
@@ -435,8 +436,9 @@ export async function getLandingConfig(): Promise<LandingConfig | null> {
   return { ...data, content: mergedContent };
 }
 
-export async function updateLandingConfig(content: LandingContent): Promise<LandingConfig | null> {
-  const { data, error } = await supabase
+// Escribir exige la service role (pásala desde la API): el rol anon no debe poder editar la portada.
+export async function updateLandingConfig(content: LandingContent, db: SupabaseClient): Promise<LandingConfig | null> {
+  const { data, error } = await db
     .from('landing_config')
     .update({ content, updated_at: new Date().toISOString() })
     .eq('id', 1)
