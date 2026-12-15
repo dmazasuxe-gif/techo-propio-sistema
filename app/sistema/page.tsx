@@ -23,7 +23,7 @@ import {
   Globe
 } from "lucide-react";
 
-import Sidebar, { NavView } from "../components/Sidebar";
+import Sidebar, { NavView, findNavItem } from "../components/Sidebar";
 import PeruMap from "../components/PeruMap";
 import BeneficiaryFicha from "../components/BeneficiaryFicha";
 import DocumentManager from "../components/DocumentManager";
@@ -228,10 +228,11 @@ export default function Home() {
 
   const nextAutoId = `REG-${String(beneficiarios.length + 1).padStart(4, "0")}`;
   const currentViewMeta = VIEW_META[activeNavView] || { label: "Panel", icon: Sparkles };
-  const CurrentViewIcon = currentViewMeta.icon;
+  const currentNav = findNavItem(activeNavView);
+  const CurrentViewIcon = currentNav?.item.icon || currentViewMeta.icon;
 
   if (!authChecked) {
-    return <div className="h-[100svh] w-full bg-slate-950" aria-busy="true" />;
+    return <div className="h-[100svh] w-full bg-[#111113]" aria-busy="true" />;
   }
 
   if (!isLoggedIn) {
@@ -239,9 +240,9 @@ export default function Home() {
   }
 
   return (
-    <div className="flex h-[100svh] w-full bg-slate-950 text-slate-100 font-sans selection:bg-sky-500 selection:text-white overflow-hidden">
-      {/* ── DESKTOP Sidebar (hidden on mobile/tablet) ── */}
-      <div className="hidden lg:flex lg:flex-shrink-0">
+    <div className="theme-sistema flex h-[100svh] w-full overflow-hidden">
+      {/* ── Barra lateral de escritorio ── */}
+      <div className="hidden lg:flex lg:flex-shrink-0 lg:border-r lg:border-slate-800">
         <Sidebar
           activeView={activeNavView}
           onSelectView={handleNavSelect}
@@ -252,16 +253,17 @@ export default function Home() {
       {/* ── MOBILE Drawer overlay (iOS Sheet) ── */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md lg:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 bg-black/60 lg:hidden animate-in fade-in duration-200"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       {/* ── MOBILE Drawer panel (Slide-over) ── */}
       <div
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col lg:hidden transition-transform duration-300 ease-out ${
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col overflow-hidden rounded-r-[28px] lg:hidden transition-transform duration-300 ease-out-expo ${
           mobileMenuOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
         }`}
+        aria-hidden={!mobileMenuOpen}
       >
         <Sidebar
           activeView={activeNavView}
@@ -276,45 +278,41 @@ export default function Home() {
 
       {/* ── Main App Content Area ── */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-        {/* Top App Header (iOS Translucent Navigation Bar) */}
-        <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/85 backdrop-blur-2xl px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between shadow-lg flex-shrink-0 pt-[calc(env(safe-area-inset-top,0px)+0.6rem)]">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {/* Mobile iOS Menu Trigger */}
+        {/* Encabezado: dónde estoy (flujo / módulo) y acciones */}
+        <header className="sticky top-0 z-20 flex flex-shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/90 px-3 py-2.5 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] backdrop-blur-xl sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden flex items-center gap-2 px-3 py-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:bg-white/[0.2] border border-white/10 text-white shadow-sm backdrop-blur-md active:scale-95 transition-all shrink-0"
-              aria-label="Abrir menú de navegación"
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white transition-colors hover:bg-white/10 active:scale-95 lg:hidden"
+              aria-label="Abrir menú"
+              aria-expanded={mobileMenuOpen}
             >
-              <Menu className="w-4 h-4 text-sky-400" />
-              <span className="text-xs font-bold text-slate-200">Menú</span>
+              <Menu className="size-4" />
             </button>
-
-            {/* iOS Pill showing current active screen */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/10 shadow-sm backdrop-blur-md truncate">
-              <CurrentViewIcon className="w-4 h-4 text-sky-400 shrink-0" />
-              <span className="text-xs font-black tracking-tight text-white truncate max-w-[140px] sm:max-w-none">
-                {currentViewMeta.label}
-              </span>
-            </div>
-
-            <span className="hidden xl:inline text-xs px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-400 font-bold border border-sky-500/20">
-              Maza Quiroz
+            <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white sm:flex">
+              <CurrentViewIcon className="size-4" />
             </span>
+            <div className="min-w-0 leading-tight">
+              {currentNav && (
+                <p className="truncate text-[12px] text-slate-500">{currentNav.group}</p>
+              )}
+              <h1 className="truncate text-[16px] font-medium tracking-[-0.015em] text-white sm:text-[18px]">
+                {currentNav?.item.label || currentViewMeta.label}
+              </h1>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Refresh Data button */}
-            <button
-              onClick={() => {
-                loadBeneficiarios();
-                confetti({ particleCount: 30, spread: 50, origin: { y: 0.2 } });
-              }}
-              className="p-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] text-slate-300 hover:text-white border border-white/10 active:scale-95 transition-all shadow-sm"
-              title="Actualizar datos"
-            >
-              <RotateCw className="w-4 h-4 text-slate-300" />
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              loadBeneficiarios();
+              confetti({ particleCount: 30, spread: 50, origin: { y: 0.2 } });
+            }}
+            className="flex min-h-10 shrink-0 items-center gap-2 rounded-full bg-white/[0.06] px-3.5 text-[13px] font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white active:scale-95"
+            title="Actualizar datos"
+          >
+            <RotateCw className="size-4" />
+            <span className="hidden sm:inline">Actualizar</span>
+          </button>
         </header>
 
         {/* View Router (Edge-to-edge Native Scrolling) */}
@@ -374,46 +372,51 @@ export default function Home() {
           {/* Module 4: Expediente Técnico e Ingeniería */}
           {activeNavView === "expedientes" &&
             (!selectedId ? (
-              <div className="w-full max-w-7xl mx-auto p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4 shadow-2xl">
-                <Wrench className="w-12 h-12 mx-auto text-sky-400" />
-                <h2 className="text-xl font-black text-white">
-                  Selecciona un Beneficiario para el Expediente Técnico
+              <div className="w-full max-w-3xl mx-auto mt-6 p-8 sm:p-12 rounded-[28px] bg-slate-900 border border-slate-800 text-center space-y-4">
+                <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-white/[0.06] text-white"><Wrench className="size-6" /></span>
+                <h2 className="text-[24px] font-medium tracking-[-0.02em] text-white">
+                  Elige un beneficiario
                 </h2>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Por favor selecciona un expediente de la lista en el menú Registros para
-                  visualizar la Ficha Familiar, Planos, Metrados, APU y Presupuesto de obra.
+                <p className="text-[15px] leading-relaxed text-slate-400 max-w-md mx-auto">
+                  Abre un expediente desde Beneficiarios para ver su ficha familiar, plano, presupuesto,
+                  cronograma de obra y planos de ingeniería.
                 </p>
-                <div className="pt-2">
+                <div className="flex flex-col items-center justify-center gap-2 pt-2 sm:flex-row">
                   <button
-                    onClick={() => {
-                      if (beneficiarios.length > 0) setSelectedId(beneficiarios[0].id);
-                      else setActiveNavView("registros");
-                    }}
-                    className="bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition shadow-lg shadow-sky-600/20 active:scale-95"
+                    onClick={() => setActiveNavView("registros")}
+                    className="min-h-11 rounded-full bg-white px-5 text-[14px] font-medium text-slate-950 transition-colors hover:bg-slate-200 active:scale-95"
                   >
-                    Ver Expediente de {beneficiarios[0]?.postulante || "Ejemplo"}
+                    Ir a Beneficiarios
                   </button>
+                  {beneficiarios.length > 0 && (
+                    <button
+                      onClick={() => setSelectedId(beneficiarios[0].id)}
+                      className="min-h-11 rounded-full bg-white/[0.06] px-5 text-[14px] font-medium text-slate-200 transition-colors hover:bg-white/10 active:scale-95"
+                    >
+                      Abrir {beneficiarios[0]?.postulante}
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="w-full max-w-7xl mx-auto space-y-6 animate-in fade-in duration-200">
                 {/* Header for Selected Beneficiary */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl bg-slate-900/90 border border-slate-800 border-l-4 border-l-sky-500 shadow-xl">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-[28px] bg-slate-900 border border-slate-800">
                   <div className="space-y-1">
                     <button
                       onClick={() => {
                         setActiveNavView("registros");
                       }}
-                      className="inline-flex items-center gap-1.5 text-xs text-sky-400 font-bold hover:text-sky-300 transition-colors"
+                      className="inline-flex items-center gap-1.5 text-[13px] text-slate-400 font-medium hover:text-white transition-colors"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" /> Volver a Lista de Beneficiarios
+                      <ArrowLeft className="w-3.5 h-3.5" /> Beneficiarios
                     </button>
-                    <h2 className="text-xl sm:text-2xl font-black text-white">
+                    <h2 className="text-[24px] sm:text-[28px] font-medium tracking-[-0.025em] text-white">
                       {selectedBeneficiary?.postulante}
                     </h2>
-                    <p className="text-xs text-slate-400">
-                      Expediente:{" "}
-                      <span className="font-bold font-mono text-sky-400">
+                    <p className="text-[14px] text-slate-400">
+                      Expediente{" "}
+                      <span className="font-medium tabular-nums text-white">
                         {selectedBeneficiary?.id}
                       </span>{" "}
                       — {selectedBeneficiary?.distrito}, {selectedBeneficiary?.departamento}
@@ -422,7 +425,7 @@ export default function Home() {
                 </div>
 
                 {/* Navigation Tabs */}
-                <div className="flex gap-2 overflow-x-auto pb-2 border-b border-slate-800/80 no-print overscroll-contain">
+                <div role="tablist" aria-label="Secciones del expediente" className="flex gap-1 overflow-x-auto rounded-full bg-slate-900 p-1 no-print overscroll-contain w-fit max-w-full border border-slate-800">
                   {[
                     { id: "ficha", label: "Ficha Familiar", icon: User },
                     { id: "plano", label: "Plano Interactivo", icon: Ruler },
@@ -432,11 +435,13 @@ export default function Home() {
                   ].map((tab) => (
                     <button
                       key={tab.id}
+                      role="tab"
+                      aria-selected={activeTab === tab.id}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition duration-150 ${
+                      className={`flex min-h-10 items-center gap-2 px-4 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-200 ${
                         activeTab === tab.id
-                          ? "bg-sky-600 text-white shadow-lg shadow-sky-600/20"
-                          : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+                          ? "bg-white text-slate-950"
+                          : "text-slate-400 hover:text-white hover:bg-white/[0.05]"
                       }`}
                     >
                       <tab.icon className="w-4 h-4" /> {tab.label}
@@ -467,7 +472,7 @@ export default function Home() {
                             handleSaveExpedienteData("dimensiones", dimensiones);
                             confetti({ particleCount: 50, spread: 60 });
                           }}
-                          className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-6 py-2.5 rounded-2xl transition active:scale-95 shadow-lg shadow-sky-600/20"
+                          className="min-h-11 rounded-full bg-white px-6 text-[14px] font-medium text-slate-950 transition-colors hover:bg-slate-200 active:scale-95"
                         >
                           Guardar Dimensiones
                         </button>

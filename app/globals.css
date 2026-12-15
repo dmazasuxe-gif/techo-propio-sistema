@@ -1,5 +1,25 @@
 @import "tailwindcss";
 
+/* ───────────────────────────────────────────────────────────────────────────
+   Sistema de diseño Maza Quiroz (portada + panel comparten la misma lengua)
+   Portada: lienzo perla + tinta. Panel (.theme-sistema): la misma lengua en tinta.
+   ─────────────────────────────────────────────────────────────────────────── */
+@theme {
+
+  --color-canvas: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-ink: #17181a;
+  --color-ink-soft: #5e6066;
+  --color-ink-faint: #8b8d93;
+  --color-line: rgb(23 24 26 / 0.08);
+  --color-accent: #b85c1b;
+  --color-accent-strong: #9f4f16;
+  --color-accent-soft: #e58b47;
+  --color-accent-tint: #f3b27a;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 :root {
   --background: #0a0c10;
   --foreground: #e2e8f0;
@@ -115,3 +135,79 @@ html {
 .pr-safe {
   padding-right: env(safe-area-inset-right, 0px);
 }
+
+/* ── Portada ─────────────────────────────────────────────────────────────── */
+.landing-root {
+  font-family: var(--font-inter);
+  font-optical-sizing: auto;
+  font-feature-settings: "cv11", "ss01";
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.landing-root ::selection {
+  background: rgb(184 92 27 / 0.18);
+  color: var(--color-ink);
+}
+.landing-root :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+.landing-root .tabular { font-variant-numeric: tabular-nums; }
+.landing-root ::-webkit-scrollbar-track { background: transparent; }
+.landing-root ::-webkit-scrollbar-thumb { background: rgb(23 24 26 / 0.18); border-radius: 999px; }
+
+/* Texto que rueda al pasar el mouse por un botón (Rivos) */
+.roll { position: relative; display: inline-flex; overflow: hidden; line-height: 1.25; }
+.roll > span { display: block; transition: transform 0.55s var(--ease-out-expo); }
+.roll > span + span { position: absolute; inset: 0; transform: translateY(110%); }
+.group:hover .roll > span:first-child,
+.group:focus-visible .roll > span:first-child { transform: translateY(-110%); }
+.group:hover .roll > span + span,
+.group:focus-visible .roll > span + span { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) {
+  .roll > span { transition: none; }
+}
+
+/* ── Panel /sistema: la misma lengua en tinta ─────────────────────────────
+   Se redefinen, solo dentro del panel, las variables de color que usan los
+   módulos (slate = superficies, sky/indigo = acento). Así todos los módulos
+   heredan la paleta nueva sin reescribir su lógica. */
+.theme-sistema {
+  --color-slate-50: #f8f8fa;
+  --color-slate-100: #efeff2;
+  --color-slate-200: #e2e2e6;
+  --color-slate-300: #c8c8ce;
+  --color-slate-400: #a1a1a8;
+  --color-slate-500: #85858d;
+  --color-slate-600: #5c5c63;
+  --color-slate-700: #3a3a40;
+  --color-slate-800: #26262a;
+  --color-slate-900: #18181b;
+  --color-slate-950: #111113;
+
+  --color-sky-200: #f9d9bf;
+  --color-sky-300: #f3b27a;
+  --color-sky-400: #e58b47;
+  --color-sky-500: #b85c1b;
+  --color-sky-600: #a65318;
+  --color-sky-700: #8a4413;
+  --color-indigo-300: #f3b27a;
+  --color-indigo-400: #e58b47;
+  --color-indigo-500: #b85c1b;
+  --color-indigo-600: #a65318;
+  --color-indigo-700: #8a4413;
+
+  --font-montserrat: var(--font-inter);
+  --font-work-sans: var(--font-inter);
+  --font-outfit: var(--font-inter);
+  font-family: var(--font-inter);
+  font-feature-settings: "cv11", "ss01";
+  background: var(--color-slate-950);
+  color: #ededef;
+}
+.theme-sistema ::selection { background: rgb(229 139 71 / 0.35); color: #fff; }
+.theme-sistema :focus-visible { outline: 2px solid #e58b47; outline-offset: 2px; }
+.theme-sistema ::-webkit-scrollbar-track { background: transparent; }
+.theme-sistema ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.12); border-radius: 999px; }
+.theme-sistema ::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.2); }

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { ModeloVivienda } from '@/app/types';
 import ModeloCard from './ModeloCard';
 import Visor3DModal from './Visor3DModal';
-import { Box } from 'lucide-react';
+import { Container, Rise, SectionHead } from '@/app/components/landing/ui';
 
 export default function ModelosViviendaSection() {
   const [modelos, setModelos] = useState<ModeloVivienda[]>([]);
@@ -17,7 +17,7 @@ export default function ModelosViviendaSection() {
         // Solo obtener los modelos activos para la landing page
         const res = await fetch('/api/modelos-vivienda?activosOnly=true');
         const data = await res.json();
-        setModelos(data);
+        setModelos(Array.isArray(data) ? data : []);
       } catch (error) {
         console.error('Error al cargar modelos de vivienda:', error);
       } finally {
@@ -29,11 +29,14 @@ export default function ModelosViviendaSection() {
 
   if (loading) {
     return (
-      <section className="py-24 bg-gray-50/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-500">Cargando modelos de vivienda...</p>
-        </div>
+      <section className="py-20 sm:py-28" aria-busy="true" aria-label="Modelos de vivienda 3D">
+        <Container>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 sm:gap-5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-[4/5] animate-pulse rounded-[28px] bg-ink/[0.05]" />
+            ))}
+          </div>
+        </Container>
       </section>
     );
   }
@@ -43,39 +46,22 @@ export default function ModelosViviendaSection() {
   }
 
   return (
-    <section className="py-24 bg-gray-50/50 relative overflow-hidden" id="modelos-3d">
-      {/* Elementos decorativos de fondo */}
-      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-72 h-72 rounded-full bg-blue-100 opacity-50 blur-3xl mix-blend-multiply"></div>
-      <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-72 h-72 rounded-full bg-teal-100 opacity-50 blur-3xl mix-blend-multiply"></div>
+    <section className="scroll-mt-24 py-20 sm:py-28" id="modelos-3d">
+      <Container>
+        <SectionHead
+          label="Modelos 3D"
+          title="Conoce nuestras viviendas en 3D"
+          subtitle="Explora nuestros modelos de vivienda y conoce cada propuesta desde diferentes ángulos mediante nuestro visor interactivo."
+        />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="text-center max-w-3xl mx-auto mb-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
-          <span className="text-blue-600 font-semibold tracking-wide uppercase text-sm mb-3 block">
-            Innovación y Tecnología
-          </span>
-          <h2 className="text-4xl md:text-5xl font-extrabold text-gray-900 mb-6 tracking-tight">
-            Conoce nuestras viviendas en <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-teal-500">3D</span>
-          </h2>
-          <p className="text-lg md:text-xl text-gray-600">
-            Explora nuestros modelos de vivienda y conoce cada propuesta desde diferentes ángulos mediante nuestro visor interactivo.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div className="mt-14 grid grid-cols-1 gap-x-5 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
           {modelos.map((modelo, idx) => (
-            <div 
-              key={modelo.id} 
-              className="animate-in fade-in slide-in-from-bottom-8 duration-700 fill-mode-both"
-              style={{ animationDelay: `${idx * 150}ms` }}
-            >
-              <ModeloCard 
-                modelo={modelo} 
-                onOpenVisor={setModeloActivo} 
-              />
-            </div>
+            <Rise key={modelo.id} delay={idx * 0.08} className="h-full">
+              <ModeloCard modelo={modelo} onOpenVisor={setModeloActivo} />
+            </Rise>
           ))}
         </div>
-      </div>
+      </Container>
 
       {/* Visor 3D Modal */}
       <Visor3DModal 

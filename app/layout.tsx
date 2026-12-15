@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
-import { Outfit, Montserrat, Work_Sans } from "next/font/google";
+import { Inter, Outfit, Montserrat, Work_Sans } from "next/font/google";
 import "./globals.css";
+
+// Tipografía principal de la portada y del panel (con eje óptico: "Inter Display" en tamaños grandes)
+const inter = Inter({
+  subsets: ["latin"],
+  axes: ["opsz"],
+  variable: "--font-inter",
+  display: "swap",
+});
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -22,7 +30,7 @@ const workSans = Work_Sans({
 
 export const metadata: Metadata = {
   title: "CONSTRUCTORA MAZA QUIROZ",
-  description: "Sistema de gestión técnica para expedientes de Techo Propio",
+  description: "Constructora Maza Quiroz, Entidad Técnica autorizada del Fondo MIVIVIENDA: construimos tu vivienda Techo Propio en tu terreno y hacemos todo el trámite del bono.",
   icons: {
     icon: [
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
@@ -64,7 +72,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${outfit.variable} ${montserrat.variable} ${workSans.variable} h-full antialiased`}>
+    <html lang="es" className={`${inter.variable} ${outfit.variable} ${montserrat.variable} ${workSans.variable} h-full antialiased`}>
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
