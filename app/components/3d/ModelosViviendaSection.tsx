@@ -6,7 +6,7 @@ import ModeloCard from './ModeloCard';
 import Visor3DModal from './Visor3DModal';
 import { Container, Rise, SectionHead } from '@/app/components/landing/ui';
 
-export default function ModelosViviendaSection() {
+export default function ModelosViviendaSection({ onLoaded }: { onLoaded?: (count: number) => void } = {}) {
   const [modelos, setModelos] = useState<ModeloVivienda[]>([]);
   const [loading, setLoading] = useState(true);
   const [modeloActivo, setModeloActivo] = useState<ModeloVivienda | null>(null);
@@ -17,14 +17,18 @@ export default function ModelosViviendaSection() {
         // Solo obtener los modelos activos para la landing page
         const res = await fetch('/api/modelos-vivienda?activosOnly=true');
         const data = await res.json();
-        setModelos(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        setModelos(list);
+        onLoaded?.(list.length);
       } catch (error) {
         console.error('Error al cargar modelos de vivienda:', error);
+        onLoaded?.(0);
       } finally {
         setLoading(false);
       }
     }
     loadModelos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (loading) {

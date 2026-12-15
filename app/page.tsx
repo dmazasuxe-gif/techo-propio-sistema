@@ -118,6 +118,8 @@ export default function LandingPage() {
   const [galleryImageIndex, setGalleryImageIndex] = useState(0);
   const tracked = React.useRef(false);
   const [scrolled, setScrolled] = useState(false);
+  // null = aún cargando; número = modelos 3D activos encontrados
+  const [models3DCount, setModels3DCount] = useState<number | null>(null);
 
   // El menú flotante sube y gana fondo al hacer scroll
   useEffect(() => {
@@ -325,8 +327,21 @@ export default function LandingPage() {
 
   const heroImages = config?.hero?.images?.length ? config.hero.images : ["https://images.unsplash.com/photo-1541888081622-15cb343d3b40?q=80&w=2070&auto=format&fit=crop"];
   const bandImage = config.standard?.image || heroImages[0];
+  // Una sección que no se muestra (apagada en el CMS o sin datos) no debe tener enlace en el menú
+  const models3DOn = (config.models3D?.enabled ?? true) && models3DCount !== 0;
+  const hiddenSections: Record<string, boolean> = {
+    '#servicios': !(config.services?.enabled ?? true),
+    '#estandar': !(config.standard?.enabled ?? true),
+    '#modelos-3d': !models3DOn,
+    '#proceso': !(config.process?.enabled ?? true),
+    '#proyectos': !(config.projects?.enabled ?? true),
+    '#nosotros': !config.about?.enabled,
+  };
   const navLinks = (config.nav.links || []).filter(
-    (link) => !link.label?.toLowerCase().includes('consulta') && !link.href?.toLowerCase().includes('consulta')
+    (link) =>
+      !link.label?.toLowerCase().includes('consulta') &&
+      !link.href?.toLowerCase().includes('consulta') &&
+      !hiddenSections[(link.href || '').trim().toLowerCase()]
   );
   const topBarOn = config.topBar?.enabled ?? true;
 
@@ -599,12 +614,12 @@ export default function LandingPage() {
 
           {/* Enlaces de escritorio en píldora */}
           <div className="hidden items-center gap-1 rounded-full bg-[#17181a]/70 p-1.5 ring-1 ring-white/10 backdrop-blur-xl lg:flex">
-            {navLinks.map((link, i) => (
+            {navLinks.map((link) => (
               <a
-                key={i}
+                key={link.href + link.label}
                 href={link.href}
                 className="group rounded-full px-4 py-2 text-[14px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
-                style={getStyle(`nav.links.${i}.label`)}
+                style={getStyle(`nav.links.${(config.nav.links || []).indexOf(link)}.label`)}
               >
                 <RollText>{link.label}</RollText>
               </a>
@@ -808,7 +823,7 @@ export default function LandingPage() {
                   </div>
 
                   {/* Tarjeta flotante hacia los modelos 3D */}
-                  {(config.models3D?.enabled ?? true) && (
+                  {models3DOn && (
                     <motion.a
                       href="#modelos-3d"
                       initial={{ opacity: 0, y: 24 }}
@@ -1120,7 +1135,7 @@ export default function LandingPage() {
         )}
 
         {/* ================= MODELOS 3D (visor intacto) ================= */}
-        {(config.models3D?.enabled ?? true) && <ModelosViviendaSection />}
+        {(config.models3D?.enabled ?? true) && <ModelosViviendaSection onLoaded={setModels3DCount} />}
 
         {/* ================= PROCESO PASO A PASO ================= */}
         {(config.process?.enabled ?? true) && (
@@ -1315,7 +1330,7 @@ export default function LandingPage() {
               <div className="lg:col-span-3">
                 <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-white/50">Navegación</h3>
                 <ul className="mt-5 space-y-3 text-[15px]">
-                  {(config.footer.links || []).map((link, lIdx) => (
+                  {(config.footer.links || []).map((link, lIdx) => hiddenSections[(link.href || '').trim().toLowerCase()] ? null : (
                     <li key={lIdx}>
                       <a href={link.href} className="group inline-flex text-white/80 transition-colors hover:text-white" style={getStyle(`footer.links.${lIdx}.label`)}>
                         <RollText>{link.label}</RollText>
