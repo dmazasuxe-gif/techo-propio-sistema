@@ -268,38 +268,3 @@ html {
 }
 .viv3d-label .n { font-size: 12px; font-weight: 600; line-height: 1.2; }
 .viv3d-label .s { font-size: 10px; color: #f3b27a; line-height: 1.2; font-variant-numeric: tabular-nums; }
-
-/* ── Showroom 3D de lotizaciones: etiquetas sobre el visor ── */
-.sr-host .sr-lote {
-  font: 600 11px/1 var(--font-inter), system-ui, sans-serif;
-  color: #17181a;
-  background: rgb(255 255 255 / 0.92);
-  border-radius: 999px;
-  padding: 3px 6px;
-  min-width: 20px;
-  text-align: center;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-  font-variant-numeric: tabular-nums;
-}
-.sr-host .sr-lote.sr-sel { background: #17181a; color: #fff; transform: scale(1.25); }
-.sr-host .sr-lote.sr-off { opacity: 0.35; }
-.sr-host .sr-lejos .sr-lote:not(.sr-sel) { opacity: 0; }
-.sr-host .sr-mz {
-  font: 600 13px/1 var(--font-inter), system-ui, sans-serif;
-  color: #fff;
-  background: rgb(23 24 26 / 0.78);
-  border-radius: 999px;
-  padding: 6px 10px;
-  letter-spacing: -0.01em;
-}
-.sr-host .sr-norte {
-  font: 700 12px/1 var(--font-inter), system-ui, sans-serif;
-  color: #17181a;
-  background: #fff;
-  width: 26px; height: 26px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 999px;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
-}
-@media (prefers-reduced-motion: reduce) { .sr-host .sr-lote { transition: none; } }

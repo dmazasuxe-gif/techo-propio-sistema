@@ -251,7 +251,7 @@ export default function ShowroomManager({
           <div className="relative isolate z-0 h-[52vh] lg:order-2 lg:col-span-7 lg:h-auto">
             {s.lotes.length ? (
               <>
-                <Showroom3D showroom={s} seleccionado={sel} onSeleccionar={setSel} fondo="#eef0ec" controlRef={visor} />
+                <Showroom3D showroom={s} seleccionado={sel} onSeleccionar={setSel} controlRef={visor} />
                 <div className="absolute left-3 top-3 flex flex-wrap gap-2">
                   {ESTADOS.filter((e) => conteo[e.value]).map((e) => (
                     <span key={e.value} className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-[12px] font-medium backdrop-blur">

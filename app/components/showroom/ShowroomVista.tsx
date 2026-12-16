@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Layers, MapPin, Maximize2, MessageCircle, Search, X } from "lucide-react";
@@ -96,6 +96,15 @@ export default function ShowroomVista({ showroom, whatsapp, logo }: { showroom: 
   const [buscar, setBuscar] = useState("");
   const [lista, setLista] = useState(false);
   const visor = useRef<Showroom3DHandle>(null);
+  // en celular y tablet la hoja inferior tapa la mitad de abajo: el lote elegido se muestra más arriba
+  const [angosto, setAngosto] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const f = () => setAngosto(mq.matches);
+    f();
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
 
   const conteo = useMemo(() => {
     const c: Record<string, number> = {};
@@ -161,10 +170,10 @@ export default function ShowroomVista({ showroom, whatsapp, logo }: { showroom: 
   );
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-canvas text-ink" style={{ fontFamily: "var(--font-inter)" }}>
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#e4e9e6] text-ink" style={{ fontFamily: "var(--font-inter)" }}>
       {/* en escritorio el 3D ocupa el espacio libre a la izquierda del panel */}
       <div className="absolute inset-0 isolate z-0 lg:right-[400px]">
-        <Showroom3D showroom={showroom} seleccionado={sel} onSeleccionar={setSel} filtro={filtro} fondo="#eef0ec" controlRef={visor} />
+        <Showroom3D showroom={showroom} seleccionado={sel} onSeleccionar={setSel} filtro={filtro} controlRef={visor} brujulaClass="left-3 top-[84px] sm:left-5 sm:top-[100px]" subirVista={angosto && (sel || lista) ? 0.24 : 0} />
       </div>
 
       {/* Cabecera */}
