@@ -13,6 +13,7 @@ import {
   Receipt,
   Globe,
   Box,
+  MapPinned,
   LogOut,
   ArrowUpRight,
   X,
@@ -31,7 +32,8 @@ export type NavView =
   | "contabilidad"
   | "analytics"
   | "landing_config"
-  | "modelos_3d";
+  | "modelos_3d"
+  | "ubicaciones";
 
 type NavItem = {
   id: NavView;
@@ -54,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "ficha_registro", label: "Nueva postulación", hint: "Ficha de registro", icon: ClipboardPlus },
       { id: "registros", label: "Beneficiarios", hint: "Lista y estados", icon: Users },
+      { id: "ubicaciones", label: "Ubicaciones", hint: "Planos catastrales y lotes", icon: MapPinned },
       { id: "expedientes", label: "Expediente técnico", hint: "Planos, presupuesto, cronograma", icon: Wrench },
       { id: "documentos", label: "Documentos", hint: "PDF e imágenes", icon: FolderOpen },
       { id: "consulta_dni", label: "Consulta DNI", hint: "Búsqueda RENIEC", icon: IdCard },

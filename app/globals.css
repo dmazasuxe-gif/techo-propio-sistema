@@ -211,3 +211,49 @@ html {
 .theme-sistema ::-webkit-scrollbar-track { background: transparent; }
 .theme-sistema ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.12); border-radius: 999px; }
 .theme-sistema ::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.2); }
+
+/* ── Módulo Ubicaciones: mapa catastral (Leaflet) ─────────────────────── */
+.catastro-map { background: #111113; font-family: var(--font-inter); }
+.catastro-map[data-base="plano"] { background: #18181b; }
+.catastro-map .leaflet-control-attribution { background: rgb(17 17 19 / 0.7); color: #a1a1a8; font-size: 10px; }
+.catastro-map .leaflet-control-attribution a { color: #ededef; }
+.catastro-map .leaflet-bar a { background: #18181b; color: #ededef; border-color: #26262a; }
+.catastro-map .leaflet-bar a:hover { background: #26262a; }
+.catastro-mz span, .catastro-lt span, .catastro-calle span {
+  position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
+}
+.catastro-mz span {
+  padding: 2px 8px; border-radius: 999px; background: rgb(17 17 19 / 0.78); color: #f3b27a;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+}
+.catastro-lt span { color: #fff; font-size: 11px; font-weight: 600; text-shadow: 0 1px 2px rgb(0 0 0 / 0.9); }
+.catastro-calle span {
+  color: #fff; font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.95);
+}
+.catastro-pin { position: relative; }
+.catastro-pin .dot {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -100%);
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 999px 999px 999px 4px;
+  rotate: -45deg; background: #b85c1b; color: #fff; box-shadow: 0 4px 12px rgb(0 0 0 / 0.45); border: 2px solid #fff;
+}
+.catastro-pin .dot svg { rotate: 45deg; }
+.catastro-pin .name {
+  position: absolute; left: 0; top: -44px; transform: translate(-50%, -100%);
+  display: none; white-space: nowrap; padding: 3px 9px; border-radius: 999px;
+  background: #fff; color: #17181a; font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.catastro-show-names .catastro-pin .name { display: block; }
+.catastro-map .leaflet-popup-content-wrapper { background: #18181b; color: #ededef; border-radius: 18px; border: 1px solid #26262a; }
+.catastro-map .leaflet-popup-tip { background: #18181b; }
+.catastro-map .leaflet-popup-content { margin: 14px 16px; font-family: var(--font-inter); }
+.catastro-map a.leaflet-popup-close-button { color: #a1a1a8; }
+.catastro-pop .k { margin: 0 0 8px; font-size: 12px; color: #f3b27a; font-weight: 600; }
+.catastro-pop .t { margin: 0; font-size: 14px; font-weight: 600; color: #fff; }
+.catastro-pop .s { margin: 2px 0 0; font-size: 12px; color: #a1a1a8; }
+.catastro-pop .row + .row { margin-top: 12px; padding-top: 12px; border-top: 1px solid #26262a; }
+.catastro-pop button {
+  margin-top: 8px; padding: 6px 12px; border-radius: 999px; background: #fff; color: #17181a;
+  font-size: 12px; font-weight: 600; border: 0; cursor: pointer;
+}
+.catastro-pop button:hover { background: #e2e2e6; }

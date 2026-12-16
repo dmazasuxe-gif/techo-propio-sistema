@@ -40,6 +40,7 @@ import LoginScreen from "../components/LoginScreen";
 import { LandingCMS } from "./components/LandingCMS";
 import DocumentosContables from "../components/DocumentosContables";
 import ModelosViviendaAdmin from "../components/admin/ModelosViviendaAdmin";
+import UbicacionesView from "../components/ubicaciones/UbicacionesView";
 
 const VIEW_META: Record<
   NavView,
@@ -57,6 +58,7 @@ const VIEW_META: Record<
   modelos_3d: { label: "Modelos 3D", icon: Sparkles },
   landing_config: { label: "Config Landing", icon: Globe },
   analytics: { label: "Analíticas", icon: Globe },
+  ubicaciones: { label: "Ubicaciones", icon: Map },
 };
 
 export default function Home() {
@@ -518,6 +520,18 @@ export default function Home() {
                 </div>
               </div>
             ))}
+
+          {/* Ubicaciones: planos catastrales con los lotes de los beneficiarios */}
+          {activeNavView === "ubicaciones" && (
+            <UbicacionesView
+              beneficiarios={beneficiarios}
+              onOpenBeneficiary={(id) => {
+                setSelectedId(id);
+                setActiveTab("ficha");
+                setActiveNavView("expedientes");
+              }}
+            />
+          )}
 
           {/* Module 5: Documentos */}
           {activeNavView === "documentos" && (
