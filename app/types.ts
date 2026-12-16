@@ -120,7 +120,7 @@ export interface Dimensiones {
   ancho: number; // metros
   altura: number; // metros
   espesorMuro: number; // metros (0.15 o 0.25)
-  habitaciones: number; // 1 o 2 habitaciones
+  habitaciones: number; // número de dormitorios (1 a 6)
 }
 
 export interface PartidaMetrado {

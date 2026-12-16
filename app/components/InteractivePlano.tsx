@@ -1,275 +1,289 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Dimensiones } from "../types";
-import { Sliders, Home, Maximize2, Minimize2, Check } from "lucide-react";
+import {
+  AlertTriangle, Box, Home, Layers, Loader2, Maximize2, Minimize2, Plus, RotateCcw, Scissors, Sliders, X,
+} from "lucide-react";
+import { generarDistribucion } from "@/lib/vivienda-layout";
+import type { Vista } from "./vivienda/Vivienda3D";
+
+const Vivienda3D = dynamic(() => import("./vivienda/Vivienda3D"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full items-center justify-center text-slate-400">
+      <Loader2 className="size-5 animate-spin" />
+    </div>
+  ),
+});
 
 interface InteractivePlanoProps {
   dimensiones: Dimensiones;
   onChange: (dims: Dimensiones) => void;
 }
 
-export default function InteractivePlano({ dimensiones, onChange }: InteractivePlanoProps) {
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+interface Plantilla { label: string; largo: number; ancho: number; hab: number }
 
-  const handleSlider = (name: keyof Dimensiones, val: number) => {
-    onChange({ ...dimensiones, [name]: val });
-  };
+const BASE_PLANTILLAS: Plantilla[] = [
+  { label: "35 m²", largo: 7.0, ancho: 5.0, hab: 1 },
+  { label: "40 m²", largo: 8.0, ancho: 5.0, hab: 2 },
+  { label: "42 m²", largo: 7.0, ancho: 6.0, hab: 2 },
+  { label: "49 m²", largo: 7.0, ancho: 7.0, hab: 2 },
+  { label: "56 m²", largo: 8.0, ancho: 7.0, hab: 2 },
+];
+const LS_KEY = "tp-plantillas-vivienda";
+
+const chip = (active: boolean) =>
+  `min-h-10 rounded-full px-3.5 text-[13px] font-medium tabular-nums transition-colors ${
+    active ? "bg-white text-slate-950" : "bg-white/[0.06] text-slate-300 hover:bg-white/10 hover:text-white"
+  }`;
+const field = "w-full min-h-11 rounded-2xl border border-slate-800 bg-slate-950 px-3.5 text-[15px] text-white outline-none focus:border-sky-400";
+
+function Slider({ label, value, min, max, step, onChange, suffix = "m" }: {
+  label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; suffix?: string;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="flex justify-between text-[13px]">
+        <span className="text-slate-400">{label}</span>
+        <span className="font-medium tabular-nums text-white">{value.toFixed(2)} {suffix}</span>
+      </span>
+      <input
+        type="range" min={min} max={max} step={step} value={value}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+        className="h-2 w-full cursor-pointer appearance-none rounded-lg border border-slate-800 bg-slate-950 accent-sky-500"
+      />
+    </label>
+  );
+}
+
+export default function InteractivePlano({ dimensiones, onChange }: InteractivePlanoProps) {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [vista, setVista] = useState<Vista>("3d");
+  const [cortados, setCortados] = useState(true);
+  const [techo, setTecho] = useState(false);
+  const [reset, setReset] = useState(0);
+  const [custom, setCustom] = useState<Plantilla[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [nueva, setNueva] = useState({ largo: "9", ancho: "7", hab: "3" });
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
   const { largo, ancho, altura, espesorMuro, habitaciones } = dimensiones;
   const area = largo * ancho;
+  const layout = useMemo(
+    () => generarDistribucion({ largo, ancho, altura, espesorMuro, habitaciones }),
+    [largo, ancho, altura, espesorMuro, habitaciones]
+  );
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 max-w-6xl mx-auto animate-in fade-in duration-300">
-      
-      {/* Controles Deslizantes y Parámetros (Lado Izquierdo - 2 Columnas) */}
-      <div className="lg:col-span-2 bg-slate-900/90 border border-slate-800 p-5 rounded-3xl space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 className="text-sm font-black text-white flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-sky-400" /> Parámetros del Plano
-          </h3>
-          <span className="text-[11px] font-mono font-bold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-0.5 rounded-full">
-            {area.toFixed(2)} m²
-          </span>
-        </div>
+  // Áreas estándar personalizadas: servidor (todas tus sesiones) con copia local de respaldo
+  useEffect(() => {
+    let cancelled = false;
+    const local = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch { return []; } })();
+    fetch("/api/plantillas-vivienda")
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((list: Plantilla[]) => { if (!cancelled) setCustom(Array.isArray(list) && list.length ? list : local); })
+      .catch(() => { if (!cancelled) setCustom(local); });
+    return () => { cancelled = true; };
+  }, []);
 
-        <div className="space-y-4">
-          {/* Plantillas de Área Estándar (Presets) */}
-          <div className="space-y-1.5">
-            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider block">Área Estándar (Plantilla)</span>
-            <div className="grid grid-cols-5 gap-1.5">
-              {[
-                { label: "35 m²", largo: 7.0, ancho: 5.0, hab: 1 },
-                { label: "40 m²", largo: 8.0, ancho: 5.0, hab: 2 },
-                { label: "42 m²", largo: 7.0, ancho: 6.0, hab: 2 },
-                { label: "49 m²", largo: 7.0, ancho: 7.0, hab: 2 },
-                { label: "56 m²", largo: 8.0, ancho: 7.0, hab: 2 }
-              ].map((p, idx) => {
-                const active = Math.abs(largo * ancho - p.largo * p.ancho) < 0.1;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => onChange({ ...dimensiones, largo: p.largo, ancho: p.ancho, habitaciones: p.hab })}
-                    className={`py-2 rounded-xl text-[10px] font-black tracking-tight text-center transition duration-150 border ${
-                      active 
-                        ? "bg-sky-600 border-sky-400 text-white shadow-lg shadow-sky-600/30" 
-                        : "bg-slate-950/80 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+  const persist = async (list: Plantilla[]) => {
+    setCustom(list);
+    try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch { /* sin espacio */ }
+    try {
+      const r = await fetch("/api/plantillas-vivienda", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plantillas: list }),
+      });
+      setSaveMsg(r.ok ? null : "Guardada solo en este dispositivo (no se pudo sincronizar).");
+    } catch {
+      setSaveMsg("Guardada solo en este dispositivo (sin conexión).");
+    }
+  };
 
-          {/* Slider Largo */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex justify-between text-xs">
-              <span className="font-semibold text-slate-400">Largo de Vivienda (Frente)</span>
-              <span className="font-bold font-mono text-sky-400">{largo.toFixed(2)} m</span>
-            </div>
-            <input
-              type="range" min="5.0" max="9.0" step="0.1" value={largo}
-              onChange={(e) => handleSlider("largo", parseFloat(e.target.value))}
-              className="w-full h-2 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-sky-500 border border-slate-800"
-            />
-          </div>
+  const set = (patch: Partial<Dimensiones>) => onChange({ ...dimensiones, ...patch });
 
-          {/* Slider Ancho */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="font-semibold text-slate-400">Ancho de Vivienda (Fondo)</span>
-              <span className="font-bold font-mono text-sky-400">{ancho.toFixed(2)} m</span>
-            </div>
-            <input
-              type="range" min="4.5" max="7.5" step="0.1" value={ancho}
-              onChange={(e) => handleSlider("ancho", parseFloat(e.target.value))}
-              className="w-full h-2 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-sky-500 border border-slate-800"
-            />
-          </div>
+  const addPlantilla = () => {
+    const l = parseFloat(nueva.largo), a = parseFloat(nueva.ancho), h = parseInt(nueva.hab);
+    if (!(l >= 3 && l <= 30 && a >= 3 && a <= 30 && h >= 1 && h <= 6)) return;
+    const p = { label: `${(l * a).toFixed(l * a % 1 ? 1 : 0)} m²`, largo: l, ancho: a, hab: h };
+    persist([...custom, p]);
+    set({ largo: l, ancho: a, habitaciones: h });
+    setAdding(false);
+  };
 
-          {/* Slider Altura */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="font-semibold text-slate-400">Altura de Muros</span>
-              <span className="font-bold font-mono text-sky-400">{altura.toFixed(2)} m</span>
-            </div>
-            <input
-              type="range" min="2.4" max="3.3" step="0.05" value={altura}
-              onChange={(e) => handleSlider("altura", parseFloat(e.target.value))}
-              className="w-full h-2 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-sky-500 border border-slate-800"
-            />
-          </div>
+  const all = [...BASE_PLANTILLAS.map((p) => ({ ...p, base: true })), ...custom.map((p) => ({ ...p, base: false }))];
+  const maxL = Math.max(12, ...all.map((p) => p.largo), largo);
+  const maxA = Math.max(10, ...all.map((p) => p.ancho), ancho);
 
-          {/* Habitaciones y Muro */}
-          <div className="grid grid-cols-2 gap-3 text-xs pt-1">
-            <div className="space-y-1">
-              <span className="font-semibold text-slate-400 block">Distribución</span>
-              <select
-                value={habitaciones}
-                onChange={(e) => handleSlider("habitaciones", parseInt(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl p-2.5 text-white font-bold focus:outline-none transition"
-              >
-                <option value={1}>1 Dormitorio</option>
-                <option value={2}>2 Dormitorios</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <span className="font-semibold text-slate-400 block">Muro (Espesor)</span>
-              <select
-                value={espesorMuro}
-                onChange={(e) => handleSlider("espesorMuro", parseFloat(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl p-2.5 text-white font-bold focus:outline-none transition"
-              >
-                <option value={0.15}>Soga (15 cm)</option>
-                <option value={0.25}>Cabeza (25 cm)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Resumen Métrica de Área */}
-        <div className="bg-sky-500/10 border border-sky-500/20 p-4 rounded-2xl flex items-center justify-between shadow-lg">
-          <div>
-            <span className="text-xs font-semibold text-sky-300 block">Área Construida Resultante</span>
-            <span className="text-2xl font-black text-white font-mono">{area.toFixed(2)} m²</span>
-          </div>
-          <Home className="w-8 h-8 text-sky-400 opacity-90" />
-        </div>
-      </div>
-
-      {/* Visualización del Plano Arquitectónico (Lado Derecho - 3 Columnas) */}
-      <div className="lg:col-span-3 bg-slate-900 border border-slate-800 p-5 rounded-3xl shadow-2xl flex flex-col justify-between space-y-4">
-        
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div>
-            <h3 className="text-xs font-black uppercase text-white tracking-wider">
-              PLANO ARQUITECTÓNICO INTERACTIVO (2D)
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              Distribución: Sala-Comedor, Cocina, Baño y 2 Dormitorios.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsFullscreen(true)}
-            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 transition shadow"
-            title="Ampliar plano en pantalla completa"
-          >
-            <Maximize2 className="w-3.5 h-3.5 text-sky-400" /> Ampliar
-          </button>
-        </div>
-
-        {/* Container del Plano Arquitectónico Vectorial Sin Distorsión */}
-        <div className="relative flex-1 bg-white rounded-2xl p-4 overflow-hidden shadow-inner flex items-center justify-center min-h-[360px]">
-          
-          {/* Base Image Blueprint */}
-          <div className="relative w-full h-full max-w-[560px] aspect-[5/4] flex items-center justify-center">
-            <img
-              src="/plano-base.png"
-              alt="Plano Arquitectónico de Vivienda Unifamiliar Techo Propio"
-              className="w-full h-full object-contain select-none pointer-events-none drop-shadow-md"
-              draggable={false}
-            />
-
-            {/* Vector Overlay Cotas y Cotizaciones dinámicas sin distorsión de líneas */}
-            <svg 
-              className="absolute inset-0 w-full h-full pointer-events-none"
-              viewBox="0 0 560 440"
-              preserveAspectRatio="xMidYMid meet"
-            >
-              {/* Dynamic Outer Dimension Badges (Frente y Fondo únicamente) */}
-              {/* Cota Largo (Frente) */}
-              <g transform="translate(280, 22)">
-                <rect x="-60" y="-14" width="120" height="24" rx="8" fill="#0f172a" stroke="#0284c7" strokeWidth="1.5" />
-                <text x="0" y="2" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                  FRENTE: {largo.toFixed(2)} m
-                </text>
-              </g>
-
-              {/* Cota Ancho (Fondo) */}
-              <g transform="translate(25, 220)">
-                <rect x="-60" y="-14" width="120" height="24" rx="8" fill="#0f172a" stroke="#0284c7" strokeWidth="1.5" />
-                <text x="0" y="2" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                  FONDO: {ancho.toFixed(2)} m
-                </text>
-              </g>
-            </svg>
-          </div>
-
-        </div>
-
-        {/* Footnote Bar */}
-        <div className="flex items-center justify-between text-[11px] text-slate-400 px-2 pt-1 border-t border-slate-800">
-          <span className="flex items-center gap-1 font-semibold text-emerald-400">
-            <Check className="w-3.5 h-3.5" /> Diseño oficial Techo Propio
-          </span>
-          <span className="font-mono">
-            Escala vectorizada 1:50 | Alta Definición
-          </span>
-        </div>
-
-      </div>
-
-      {/* Modal Pantalla Completa (Fullscreen) sin distorsión */}
-      {isFullscreen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl p-4 sm:p-8 flex flex-col justify-between animate-in fade-in duration-200">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <div>
-              <h2 className="text-lg font-black text-white">Plano Arquitectónico en Alta Definición</h2>
-              <p className="text-xs text-slate-400">
-                Dimensiones actuales: <span className="font-mono text-sky-400 font-bold">{largo.toFixed(2)}m x {ancho.toFixed(2)}m</span> — Área: <span className="font-mono text-sky-400 font-bold">{area.toFixed(2)} m²</span>
-              </p>
-            </div>
-
-            <button
-              onClick={() => setIsFullscreen(false)}
-              className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl border border-slate-700 transition"
-            >
-              <Minimize2 className="w-4 h-4 text-sky-400" /> Cerrar Pantalla Completa
+  const viewer = (tall: boolean) => (
+    <div className={`relative overflow-hidden rounded-[20px] border border-slate-800 ${tall ? "h-full" : "h-[420px] sm:h-[480px]"}`}>
+      <Vivienda3D dimensiones={dimensiones} vista={vista} murosCortados={cortados} mostrarTecho={techo} resetNonce={reset} />
+      <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          <div className="flex rounded-full bg-slate-950/85 p-1">
+            <button type="button" onClick={() => setVista("3d")} className={`inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium ${vista === "3d" ? "bg-white text-slate-950" : "text-slate-300"}`}>
+              <Box className="size-3.5" />3D
+            </button>
+            <button type="button" onClick={() => setVista("planta")} className={`inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium ${vista === "planta" ? "bg-white text-slate-950" : "text-slate-300"}`}>
+              <Layers className="size-3.5" />Planta
             </button>
           </div>
+          <button type="button" onClick={() => setCortados((v) => !v)} aria-pressed={cortados} className={`inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 text-[13px] font-medium ${cortados ? "bg-white text-slate-950" : "bg-slate-950/85 text-slate-300"}`} title="Cortar los muros a 1.20 m para ver el interior">
+            <Scissors className="size-3.5" />Corte
+          </button>
+          {!cortados && (
+            <button type="button" onClick={() => setTecho((v) => !v)} aria-pressed={techo} className={`min-h-11 rounded-full px-3.5 text-[13px] font-medium ${techo ? "bg-white text-slate-950" : "bg-slate-950/85 text-slate-300"}`}>
+              Techo
+            </button>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-1.5">
+          <button type="button" onClick={() => setReset((n) => n + 1)} className="flex size-11 items-center justify-center rounded-full bg-slate-950/85 text-slate-200 hover:text-white" aria-label="Centrar vista">
+            <RotateCcw className="size-4" />
+          </button>
+          {!tall && (
+            <button type="button" onClick={() => setIsFullscreen(true)} className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-slate-950/85 px-3 text-[13px] font-medium text-slate-200 hover:text-white" aria-label="Ampliar a pantalla completa">
+              <Maximize2 className="size-4" /><span className="hidden sm:inline">Ampliar</span>
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-slate-950/70 px-3 py-1 text-[11px] text-slate-300">
+        {vista === "3d" ? "Arrastra para girar · rueda o pellizco para acercar" : "Vista en planta · arrastra para mover"}
+      </p>
+    </div>
+  );
 
-          {/* Fullscreen HD Canvas Container */}
-          <div className="flex-1 my-4 bg-white rounded-3xl p-6 flex items-center justify-center shadow-2xl relative overflow-hidden">
-            <div className="relative w-full h-full max-w-[900px] max-h-[700px]">
-              <img
-                src="/plano-base.png"
-                alt="Plano Arquitectónico Ampliado"
-                className="w-full h-full object-contain select-none pointer-events-none"
-                draggable={false}
-              />
+  return (
+    <div className="mx-auto grid max-w-7xl grid-cols-1 gap-5 lg:grid-cols-5">
+      {/* Parámetros */}
+      <div className="space-y-5 rounded-[24px] border border-slate-800 bg-slate-900 p-5 lg:col-span-2">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <h3 className="flex items-center gap-2 text-[15px] font-medium text-white">
+            <Sliders className="size-4 text-sky-400" /> Parámetros de la vivienda
+          </h3>
+          <span className="rounded-full bg-sky-500/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-sky-300">{area.toFixed(2)} m²</span>
+        </div>
 
-              {/* Vector overlays for Fullscreen */}
-              <svg 
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                viewBox="0 0 560 440"
-                preserveAspectRatio="xMidYMid meet"
-              >
-                {/* Cota Largo (Superior) */}
-                <g transform="translate(280, 22)">
-                  <rect x="-55" y="-16" width="110" height="26" rx="8" fill="#0f172a" stroke="#0284c7" strokeWidth="2" />
-                  <text x="0" y="3" fill="#ffffff" fontSize="13" fontWeight="black" textAnchor="middle" fontFamily="monospace">
-                    LARGO: {largo.toFixed(2)} m
-                  </text>
-                </g>
-
-                {/* Cota Ancho (Izquierda) */}
-                <g transform="translate(25, 220)">
-                  <rect x="-55" y="-16" width="110" height="26" rx="8" fill="#0f172a" stroke="#0284c7" strokeWidth="2" />
-                  <text x="0" y="3" fill="#ffffff" fontSize="13" fontWeight="black" textAnchor="middle" fontFamily="monospace">
-                    ANCHO: {ancho.toFixed(2)} m
-                  </text>
-                </g>
-              </svg>
-            </div>
+        {/* Áreas estándar */}
+        <div className="space-y-2">
+          <span className="block text-[13px] text-slate-400">Área estándar (plantilla)</span>
+          <div className="flex flex-wrap gap-1.5">
+            {all.map((p, idx) => {
+              const active = Math.abs(largo - p.largo) < 0.01 && Math.abs(ancho - p.ancho) < 0.01 && habitaciones === p.hab;
+              return (
+                <span key={idx} className="relative inline-flex">
+                  <button type="button" onClick={() => set({ largo: p.largo, ancho: p.ancho, habitaciones: p.hab })} className={`${chip(active)} ${p.base ? "" : "pr-8"}`} title={`${p.largo} × ${p.ancho} m · ${p.hab} dorm.`}>
+                    {p.label}{p.base ? "" : ` · ${p.hab}D`}
+                  </button>
+                  {!p.base && (
+                    <button
+                      type="button"
+                      onClick={() => persist(custom.filter((_, i) => i !== idx - BASE_PLANTILLAS.length))}
+                      className={`absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full ${active ? "text-slate-500 hover:text-rose-600" : "text-slate-500 hover:text-rose-300"}`}
+                      aria-label={`Quitar plantilla ${p.label}`}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+            <button type="button" onClick={() => setAdding((v) => !v)} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-dashed border-slate-700 px-3.5 text-[13px] font-medium text-slate-300 hover:border-sky-400 hover:text-white">
+              <Plus className="size-3.5" /> Nueva área
+            </button>
           </div>
+          {adding && (
+            <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-3">
+              <div className="grid grid-cols-3 gap-2">
+                <label className="block"><span className="mb-1 block text-[12px] text-slate-500">Frente (m)</span>
+                  <input className={field} inputMode="decimal" value={nueva.largo} onChange={(e) => setNueva({ ...nueva, largo: e.target.value })} /></label>
+                <label className="block"><span className="mb-1 block text-[12px] text-slate-500">Fondo (m)</span>
+                  <input className={field} inputMode="decimal" value={nueva.ancho} onChange={(e) => setNueva({ ...nueva, ancho: e.target.value })} /></label>
+                <label className="block"><span className="mb-1 block text-[12px] text-slate-500">Dormitorios</span>
+                  <select className={field} value={nueva.hab} onChange={(e) => setNueva({ ...nueva, hab: e.target.value })}>
+                    {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select></label>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] tabular-nums text-slate-400">
+                  = {((parseFloat(nueva.largo) || 0) * (parseFloat(nueva.ancho) || 0)).toFixed(2)} m²
+                </span>
+                <button type="button" onClick={addPlantilla} className="min-h-10 rounded-full bg-white px-4 text-[13px] font-medium text-slate-950 hover:bg-slate-200">Guardar área</button>
+              </div>
+            </div>
+          )}
+          {saveMsg && <p className="text-[12px] text-amber-300">{saveMsg}</p>}
+        </div>
+
+        <Slider label="Frente de la vivienda" value={largo} min={4} max={maxL} step={0.05} onChange={(v) => set({ largo: v })} />
+        <Slider label="Fondo de la vivienda" value={ancho} min={4} max={maxA} step={0.05} onChange={(v) => set({ ancho: v })} />
+        <Slider label="Altura de muros" value={altura} min={2.4} max={3.3} step={0.05} onChange={(v) => set({ altura: v })} />
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block space-y-1.5">
+            <span className="block text-[13px] text-slate-400">Distribución</span>
+            <select value={habitaciones} onChange={(e) => set({ habitaciones: parseInt(e.target.value) })} className={field}>
+              {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} {n === 1 ? "Dormitorio" : "Dormitorios"}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="block text-[13px] text-slate-400">Muro (espesor)</span>
+            <select value={espesorMuro} onChange={(e) => set({ espesorMuro: parseFloat(e.target.value) })} className={field}>
+              <option value={0.15}>Soga (15 cm)</option>
+              <option value={0.25}>Cabeza (25 cm)</option>
+            </select>
+          </label>
+        </div>
+
+        {layout.avisos.map((a, i) => (
+          <p key={i} className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[13px] text-amber-200">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {a}
+          </p>
+        ))}
+
+        {/* Cuadro de áreas */}
+        <div className="rounded-2xl bg-white/[0.04] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] text-slate-400">Área construida</span>
+            <span className="flex items-center gap-2 text-[22px] font-medium tabular-nums text-white"><Home className="size-5 text-sky-400" />{area.toFixed(2)} m²</span>
+          </div>
+          <ul className="mt-3 space-y-1 border-t border-slate-800 pt-3 text-[13px]">
+            {layout.rooms.filter((r) => r.kind !== "pasadizo").map((r, i) => (
+              <li key={i} className="flex justify-between gap-2">
+                <span className="text-slate-300">{r.name}</span>
+                <span className="tabular-nums text-slate-400">{(r.x1 - r.x0).toFixed(2)} × {(r.z1 - r.z0).toFixed(2)} m</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Modelo 3D */}
+      <div className="space-y-3 rounded-[24px] border border-slate-800 bg-slate-900 p-4 lg:col-span-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+          <h3 className="text-[15px] font-medium text-white">Modelo 3D de la vivienda</h3>
+          <p className="text-[12px] text-slate-400">
+            Sala-comedor, cocina, baño y {habitaciones} {habitaciones === 1 ? "dormitorio" : "dormitorios"} · lavadero posterior
+          </p>
+        </div>
+        {!isFullscreen && viewer(false)}
+      </div>
+
+      {isFullscreen && (
+        <div className="fixed inset-0 z-[80] flex flex-col gap-3 bg-slate-950 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5" role="dialog" aria-modal="true" aria-label="Vivienda en pantalla completa">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-[17px] font-medium text-white">Vivienda {area.toFixed(2)} m² · {habitaciones} {habitaciones === 1 ? "dormitorio" : "dormitorios"}</h2>
+              <p className="text-[13px] tabular-nums text-slate-400">{largo.toFixed(2)} m de frente × {ancho.toFixed(2)} m de fondo</p>
+            </div>
+            <button onClick={() => setIsFullscreen(false)} className="flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-[14px] font-medium text-white hover:bg-white/15">
+              <Minimize2 className="size-4" /> Cerrar
+            </button>
+          </div>
+          <div className="min-h-0 flex-1">{viewer(true)}</div>
         </div>
       )}
-
     </div>
   );
 }

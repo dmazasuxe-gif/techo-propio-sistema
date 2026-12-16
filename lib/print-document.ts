@@ -64,6 +64,7 @@ export async function printHtmlDocument(options: {
   sandbox.style.background = "#ffffff";
   sandbox.style.color = "#0f172a";
   sandbox.style.padding = "24px 28px";
+  sandbox.style.margin = "0"; // las plantillas a veces ponen margin en body
   sandbox.style.boxSizing = "border-box";
   sandbox.style.zIndex = "-999999";
   sandbox.style.overflow = "visible";
@@ -72,6 +73,9 @@ export async function printHtmlDocument(options: {
   const styleMatches = htmlContent.match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
   let stylesBlock = styleMatches.join("\n");
   stylesBlock = stylesBlock.replace(/@page\s*\{[^}]*\}/gi, "");
+  // Las reglas para html/body de la plantilla se aplican al contenedor del PDF
+  // (si no, la letra, el color y el tamaño base de la ficha se pierden)
+  stylesBlock = stylesBlock.replace(/(^|[\s,}>])(html|body)(?=\s*[{,.:#\[\s>])/g, "$1#techo-propio-pdf-render-sandbox");
 
   // Extraer cuerpo HTML
   const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
@@ -96,12 +100,35 @@ export async function printHtmlDocument(options: {
   document.body.appendChild(sandbox);
 
   try {
-    // Breve pausa para asegurar cálculo de layout y fuentes
-    await new Promise((r) => setTimeout(r, 90));
+    // Esperar fuentes e imágenes (logos, fotos) antes de capturar
+    await Promise.race([
+      Promise.all([
+        document.fonts?.ready,
+        ...Array.from(sandbox.querySelectorAll("img")).map((img) =>
+          img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = () => r(null); })
+        ),
+      ]),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Bloques que no deben partirse entre páginas (filas, campos, títulos, firmas…)
+    const SCALE = 2;
+    const sandboxTop = sandbox.getBoundingClientRect().top;
+    const blocks = Array.from(
+      sandbox.querySelectorAll<HTMLElement>(
+        "tr, h1, h2, h3, h4, p, li, img, .field, .section-title, .header, .sign-area, .footer, .notes-box, .card, .kpi, [data-pdf-keep]"
+      )
+    )
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: (r.top - sandboxTop) * SCALE, bottom: (r.bottom - sandboxTop) * SCALE };
+      })
+      .filter((b) => b.bottom - b.top > 2);
 
     // 3. Captura gráfica de alta resolución (2x escala Retina)
     const canvas = await html2canvas(sandbox, {
-      scale: 2,
+      scale: SCALE,
       useCORS: true,
       logging: false,
       backgroundColor: "#ffffff",
@@ -118,23 +145,42 @@ export async function printHtmlDocument(options: {
 
     const pdfWidth = 210;
     const pdfHeight = 297;
-    const canvasWidth = canvas.width;
-    const canvasHeight = canvas.height;
+    const marginMm = 10;
+    const pxPerMm = canvas.width / pdfWidth;
+    const usablePx = Math.floor((pdfHeight - marginMm * 2) * pxPerMm);
 
-    const totalPdfHeight = (canvasHeight * pdfWidth) / canvasWidth;
-    let heightLeft = totalPdfHeight;
-    let position = 0;
+    // Cortes de página: nunca a la mitad de una fila o de una casilla
+    const cuts: number[] = [0];
+    let start = 0;
+    while (canvas.height - start > usablePx) {
+      let y = start + usablePx;
+      for (let guard = 0; guard < 50; guard++) {
+        const hit = blocks.find((bk) => bk.top < y - 1 && bk.bottom > y + 1 && bk.bottom - bk.top < usablePx * 0.9);
+        if (!hit || hit.top <= start + usablePx * 0.35) break;
+        y = Math.floor(hit.top) - 2;
+      }
+      cuts.push(y);
+      start = y;
+    }
+    cuts.push(canvas.height);
 
-    const imgData = canvas.toDataURL("image/jpeg", 0.96);
-
-    pdf.addImage(imgData, "JPEG", 0, position, pdfWidth, totalPdfHeight);
-    heightLeft -= pdfHeight;
-
-    while (heightLeft > 2) {
-      position = heightLeft - totalPdfHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, "JPEG", 0, position, pdfWidth, totalPdfHeight);
-      heightLeft -= pdfHeight;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const sliceH = cuts[i + 1] - cuts[i];
+      if (sliceH < 4) continue;
+      const page = document.createElement("canvas");
+      page.width = canvas.width;
+      page.height = sliceH;
+      const pctx = page.getContext("2d")!;
+      pctx.fillStyle = "#ffffff";
+      pctx.fillRect(0, 0, page.width, page.height);
+      pctx.drawImage(canvas, 0, cuts[i], canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      if (i > 0) pdf.addPage();
+      pdf.addImage(page.toDataURL("image/jpeg", 0.95), "JPEG", 0, marginMm, pdfWidth, sliceH / pxPerMm);
+      if (cuts.length > 2) {
+        pdf.setFontSize(8);
+        pdf.setTextColor(148, 163, 184);
+        pdf.text(`Página ${i + 1} de ${cuts.length - 1}`, pdfWidth - 12, pdfHeight - 5, { align: "right" });
+      }
     }
 
     const pdfBlob = pdf.output("blob");

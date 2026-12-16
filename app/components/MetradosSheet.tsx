@@ -3,6 +3,7 @@
 import React from "react";
 import { Dimensiones, PartidaMetrado } from "../types";
 import { Calculator } from "lucide-react";
+import { generarDistribucion } from "@/lib/vivienda-layout";
 
 interface MetradosSheetProps {
   dimensiones: Dimensiones;
@@ -16,10 +17,8 @@ export default function MetradosSheet({ dimensiones }: MetradosSheetProps) {
   
   // Cálculo de longitud total de muros (perímetro + internos)
   const perimetroExterior = 2 * (largo + ancho);
-  const longitudMurosInternos = 
-    (habitaciones >= 1 ? ancho : 0) + // Divisor central
-    (habitaciones >= 2 ? (largo * 0.5) : 0) + // Divisor dormitorio
-    (ancho * 0.6) + (largo * 0.25); // Baño
+  // Muros interiores según la distribución real (los mismos del modelo 3D)
+  const longitudMurosInternos = generarDistribucion(dimensiones).murosInternosMl;
   
   const longitudTotalMuros = perimetroExterior + longitudMurosInternos;
 

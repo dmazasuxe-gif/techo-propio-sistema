@@ -5,6 +5,7 @@ import { Beneficiario } from "../types";
 import { UBIGEO_PERU } from "../constants/ubigeoPeru";
 import { getExpedienteStatusBadge } from "@/lib/status-helper";
 import { printHtmlDocument } from "@/lib/print-document";
+import { conTextoNotas, textoNotas } from "@/lib/notas";
 import {
   ArrowLeft, Save, ShieldCheck, Download,
   User, MapPin, FolderCheck, Ruler, FileText, ChevronDown, UserPlus
@@ -65,12 +66,20 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
 
   // ── PDF / Print handler ────────────────────────────────────────────────────
   const handleDownloadPDF = () => {
+    // Escapa el texto para que nombres con & < > no rompan el documento
+    const e = (v: unknown) =>
+      v === undefined || v === null || String(v).trim() === ""
+        ? "—"
+        : String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+    const f = form as Beneficiario & Record<string, unknown>;
+    const observaciones = textoNotas(form.notas).trim();
+    const familia = (form.cargaFamiliar || []).filter((c) => c && (c.nombres || c.apellidos || c.dni));
     const printContent = `
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8"/>
-  <title>Ficha Beneficiario - ${form.postulante}</title>
+  <title>Ficha Beneficiario - ${e(form.postulante)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     @page { size: A4 portrait; margin: 18mm 15mm; }
@@ -81,13 +90,13 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     .header-title p { font-size: 10px; opacity: 0.7; }
     .exp-badge { background: rgba(56,189,248,0.2); border: 1px solid rgba(56,189,248,0.4); color: #7dd3fc; font-size: 9px; font-weight: 700; padding: 3px 8px; border-radius: 5px; font-family: monospace; letter-spacing: 0.5px; }
     .status-badge { font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 20px; border: 1px solid; }
-    .status-revision { background: rgba(100,116,139,0.15); color: #64748b; border-color: rgba(100,116,139,0.4); }
-    .status-inscrito { background: rgba(234,179,8,0.15); color: #a16207; border-color: rgba(234,179,8,0.4); }
-    .status-elegible { background: rgba(34,197,94,0.15); color: #166534; border-color: rgba(34,197,94,0.4); }
-    .status-noelegible { background: rgba(239,68,68,0.15); color: #991b1b; border-color: rgba(239,68,68,0.4); }
-    .status-codigo { background: rgba(168,85,247,0.15); color: #6b21a8; border-color: rgba(168,85,247,0.4); }
-    .status-aprobado { background: rgba(59,130,246,0.15); color: #1e3a8a; border-color: rgba(59,130,246,0.4); }
-    .status-default { background: rgba(100,116,139,0.15); color: #64748b; border-color: rgba(100,116,139,0.4); }
+    .status-revision { background: rgba(255,255,255,0.12); color: #e2e8f0; border-color: rgba(255,255,255,0.35); }
+    .status-inscrito { background: rgba(234,179,8,0.15); color: #fde68a; border-color: rgba(234,179,8,0.4); }
+    .status-elegible { background: rgba(34,197,94,0.15); color: #bbf7d0; border-color: rgba(34,197,94,0.4); }
+    .status-noelegible { background: rgba(239,68,68,0.15); color: #fecaca; border-color: rgba(239,68,68,0.4); }
+    .status-codigo { background: rgba(168,85,247,0.15); color: #e9d5ff; border-color: rgba(168,85,247,0.4); }
+    .status-aprobado { background: rgba(59,130,246,0.15); color: #bfdbfe; border-color: rgba(59,130,246,0.4); }
+    .status-default { background: rgba(255,255,255,0.12); color: #e2e8f0; border-color: rgba(255,255,255,0.35); }
 
     .section { margin-bottom: 14px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
     .section-title { background: #f8fafc; padding: 7px 14px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; border-bottom: 1px solid #e2e8f0; color: #475569; }
@@ -97,16 +106,20 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     .grid-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
     .field { display: flex; flex-direction: column; gap: 2px; }
     .field label { font-size: 9px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
-    .field value { font-size: 11px; font-weight: 600; color: #1e293b; padding: 4px 0; border-bottom: 1px solid #e2e8f0; min-height: 20px; }
+    .field value { display: block; font-size: 11px; font-weight: 600; color: #1e293b; padding: 4px 0; border-bottom: 1px solid #e2e8f0; min-height: 21px; overflow-wrap: anywhere; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 8px; }
+    table.fam { width: 100%; border-collapse: collapse; text-align: left; font-size: 10px; }
+    table.fam th { padding: 8px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; }
+    table.fam td { padding: 8px 14px; border-bottom: 1px solid #f1f5f9; }
     .field.mono value { font-family: monospace; }
 
     .footer { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 10px; display: flex; justify-content: space-between; align-items: center; }
     .footer-left { font-size: 9px; color: #94a3b8; }
     .footer-right { font-size: 9px; color: #94a3b8; }
-    .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 30px; }
+    .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 56px; padding: 0 20px; }
     .sign-line { border-top: 1px solid #334155; padding-top: 6px; text-align: center; font-size: 9px; color: #64748b; }
     .notes-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; padding: 8px 10px; min-height: 40px; font-size: 11px; color: #475569; }
-    .watermark { position: fixed; bottom: 30mm; left: 50%; transform: translateX(-50%); font-size: 60px; color: rgba(15,23,42,0.035); font-weight: 900; white-space: nowrap; pointer-events: none; z-index: 0; }
+    .watermark { display: none; position: fixed; bottom: 30mm; left: 50%; transform: translateX(-50%); font-size: 60px; color: rgba(15,23,42,0.035); font-weight: 900; white-space: nowrap; pointer-events: none; z-index: 0; }
   </style>
 </head>
 <body>
@@ -118,81 +131,65 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
       <p>Programa Construcción en Sitio Propio (CSP) — Constructora Maza Quiroz</p>
     </div>
     <div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
-      <div class="exp-badge">📋 EXP: ${form.id}</div>
+      <div class="exp-badge">📋 EXP: ${e(form.id)}</div>
       ${getStatusHtmlClass(form.estado)}
       <span style="font-size:9px;opacity:0.6">Emitido: ${new Date().toLocaleDateString("es-PE", { day: "2-digit", month: "long", year: "numeric" })}</span>
     </div>
   </div>
 
   <div class="section">
-    <div class="section-title">👤 Datos del Postulante y Núcleo Familiar</div>
+    <div class="section-title">👤 Datos del Postulante</div>
     <div class="section-body">
       <div class="grid-2">
-        <div class="field" style="grid-column:span 1">
+        <div class="field">
           <label>Nombres y Apellidos del Postulante</label>
-          <value style="font-size:13px;font-weight:900;border-bottom:2px solid #3b82f6;padding-bottom:3px">${form.postulante || "—"}</value>
+          <value style="font-size:13px;font-weight:900;border-bottom:2px solid #3b82f6;padding-bottom:3px">${e(form.postulante)}</value>
         </div>
         <div class="field mono">
           <label>DNI del Postulante</label>
-          <value>${form.dniPostulante || "—"}</value>
+          <value>${e(form.dniPostulante)}</value>
         </div>
       </div>
       <div class="grid-4">
-        <div class="field">
-          <label>Nombres</label>
-          <value>${form.nombres || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Apellido Paterno</label>
-          <value>${form.apellidoPaterno || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Apellido Materno</label>
-          <value>${form.apellidoMaterno || "—"}</value>
-        </div>
-        <div class="field mono">
-          <label>Fecha de Nacimiento</label>
-          <value>${form.fechaNacimiento || "—"}</value>
-        </div>
+        <div class="field"><label>Nombres</label><value>${e(form.nombres)}</value></div>
+        <div class="field"><label>Apellido Paterno</label><value>${e(form.apellidoPaterno)}</value></div>
+        <div class="field"><label>Apellido Materno</label><value>${e(form.apellidoMaterno)}</value></div>
+        <div class="field mono"><label>Fecha de Nacimiento</label><value>${e(form.fechaNacimiento)}</value></div>
       </div>
-      <div class="grid-2">
-        <div class="field">
-          <label>Teléfono / Celular</label>
-          <value>${form.celular || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Estado Civil</label>
-          <value>${form.estadoCivil || "—"}</value>
-        </div>
+      <div class="grid-4">
+        <div class="field"><label>Sexo</label><value>${e(form.sexo)}</value></div>
+        <div class="field"><label>Estado Civil</label><value>${e(form.estadoCivil)}</value></div>
+        <div class="field mono"><label>Teléfono / Celular</label><value>${e(form.celular)}</value></div>
+        <div class="field"><label>Programa</label><value>${e(form.programa || "CSP")}</value></div>
       </div>
     </div>
   </div>
-  ${form.cargaFamiliar && form.cargaFamiliar.length > 0 ? `
+
   <div class="section">
     <div class="section-title">👥 Carga Familiar / Integrantes</div>
-    <div class="section-body" style="padding: 0;">
-      <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 10px;">
-        <thead style="background: #f8fafc; border-bottom: 1px solid #e2e8f0; color: #475569;">
-          <tr>
-            <th style="padding: 8px 14px;">Parentesco</th>
-            <th style="padding: 8px 14px;">Nombres y Apellidos</th>
-            <th style="padding: 8px 14px;">DNI</th>
-            <th style="padding: 8px 14px;">F. Nacimiento</th>
-          </tr>
-        </thead>
+    <div class="section-body" style="padding:0">
+      ${familia.length > 0 ? `
+      <table class="fam">
+        <thead><tr><th>Parentesco</th><th>Nombres y Apellidos</th><th>DNI</th><th>F. Nacimiento</th></tr></thead>
         <tbody>
-          ${form.cargaFamiliar.map((c: any) => `
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 8px 14px;">${c.parentesco || "—"}</td>
-            <td style="padding: 8px 14px; font-weight: 600;">${c.nombres || ""} ${c.apellidos || ""}</td>
-            <td style="padding: 8px 14px; font-family: monospace;">${c.dni || "—"}</td>
-            <td style="padding: 8px 14px; font-family: monospace;">${c.fechaNacimiento || "—"}</td>
-          </tr>
-          `).join('')}
+          ${familia.map((c) => `
+          <tr>
+            <td>${e(c.parentesco)}</td>
+            <td style="font-weight:600">${e(`${c.nombres || ""} ${c.apellidos || ""}`.trim())}</td>
+            <td style="font-family:monospace">${e(c.dni)}</td>
+            <td style="font-family:monospace">${e(c.fechaNacimiento)}</td>
+          </tr>`).join("")}
         </tbody>
-      </table>
-    </div>
-  </div>` : ""}
+      </table>` : form.conyuge || form.dniConyuge ? `
+      <table class="fam">
+        <thead><tr><th>Parentesco</th><th>Nombres y Apellidos</th><th>DNI</th><th>F. Nacimiento</th></tr></thead>
+        <tbody><tr>
+          <td>Cónyuge / Conviviente</td>
+          <td style="font-weight:600">${e(form.conyuge)}</td>
+          <td style="font-family:monospace">${e(form.dniConyuge)}</td>
+          <td style="font-family:monospace">${e(form.fechaNacimientoConyuge)}</td>
+        </tr></tbody>
+      </table>` : `<p style="padding:12px 14px;color:#94a3b8">Sin integrantes registrados.</p>`}
     </div>
   </div>
 
@@ -200,64 +197,25 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     <div class="section-title">📍 Ubicación del Predio — UBIGEO Perú</div>
     <div class="section-body">
       <div class="grid-3">
-        <div class="field">
-          <label>Departamento</label>
-          <value>${form.departamento || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Provincia</label>
-          <value>${form.provincia || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Distrito</label>
-          <value>${form.distrito || "—"}</value>
-        </div>
+        <div class="field"><label>Departamento</label><value>${e(form.departamento)}</value></div>
+        <div class="field"><label>Provincia</label><value>${e(form.provincia)}</value></div>
+        <div class="field"><label>Distrito</label><value>${e(form.distrito)}</value></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>Centro Poblado</label><value>${e(f.centroPoblado)}</value></div>
+        <div class="field"><label>Barrio / Sector</label><value>${e(f.barrioSector)}</value></div>
+        <div class="field"><label>Jr. / Av. / Calle</label><value>${e(f.calle)}</value></div>
       </div>
       <div class="grid-4">
-        <div class="field">
-          <label>Centro Poblado</label>
-          <value>${(form as any).centroPoblado || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Barrio / Sector</label>
-          <value>${(form as any).barrioSector || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Jr. / Av. / Calle</label>
-          <value>${(form as any).calle || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Partida Registral SUNARP</label>
-          <value>${(form as any).partidaElectronica || "—"}</value>
-        </div>
+        <div class="field"><label>Manzana (Mz.)</label><value>${e(form.manzana)}</value></div>
+        <div class="field"><label>Lote (Lt.)</label><value>${e(form.lote)}</value></div>
+        <div class="field mono"><label>Coordenada X (Este UTM)</label><value>${e(form.coordenadaX)}</value></div>
+        <div class="field mono"><label>Coordenada Y (Norte UTM)</label><value>${e(form.coordenadaY)}</value></div>
       </div>
-      <div class="grid-2">
-        <div class="field mono">
-          <label>N° Licencia de Construcción</label>
-          <value>${(form as any).licenciaConstruccion || "—"}</value>
-        </div>
-        <div class="field mono">
-          <label>N° Conformidad de Obra</label>
-          <value>${(form as any).conformidadObra || "—"}</value>
-        </div>
-      </div>
-      <div class="grid-4">
-        <div class="field">
-          <label>Manzana (Mz.)</label>
-          <value>${(form as any).manzana || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Lote (Lt.)</label>
-          <value>${(form as any).lote || "—"}</value>
-        </div>
-        <div class="field mono">
-          <label>Coordenada X (Este UTM)</label>
-          <value>${form.coordenadaX || "—"}</value>
-        </div>
-        <div class="field mono">
-          <label>Coordenada Y (Norte UTM)</label>
-          <value>${form.coordenadaY || "—"}</value>
-        </div>
+      <div class="grid-3">
+        <div class="field mono"><label>Partida Registral SUNARP</label><value>${e(form.partidaElectronica)}</value></div>
+        <div class="field mono"><label>N° Licencia de Construcción</label><value>${e(form.licenciaConstruccion)}</value></div>
+        <div class="field mono"><label>N° Conformidad de Obra</label><value>${e(form.conformidadObra)}</value></div>
       </div>
     </div>
   </div>
@@ -265,44 +223,31 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
   <div class="section">
     <div class="section-title">📐 Área y Linderos del Terreno</div>
     <div class="section-body">
-      <div class="grid-4">
-        <div class="field">
-          <label>Área Total (m²)</label>
-          <value>${(form as any).areaTotal || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Por el Frente (m)</label>
-          <value>${(form as any).porFrente || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Por la Derecha (m)</label>
-          <value>${(form as any).porDerecha || "—"}</value>
-        </div>
-        <div class="field">
-          <label>Por el Fondo (m)</label>
-          <value>${(form as any).porFondo || "—"}</value>
-        </div>
+      <div class="grid-5">
+        <div class="field"><label>Área Total (m²)</label><value>${e(form.areaTotal)}</value></div>
+        <div class="field"><label>Por el Frente (m)</label><value>${e(form.porFrente)}</value></div>
+        <div class="field"><label>Por la Derecha (m)</label><value>${e(form.porDerecha)}</value></div>
+        <div class="field"><label>Por la Izquierda (m)</label><value>${e(form.porIzquierda)}</value></div>
+        <div class="field"><label>Por el Fondo (m)</label><value>${e(form.porFondo)}</value></div>
       </div>
     </div>
   </div>
 
-  ${(form as any).notas ? `
+  ${observaciones ? `
   <div class="section">
     <div class="section-title">📝 Notas y Observaciones Técnicas</div>
     <div class="section-body">
-      <div class="notes-box">${(form as any).notas}</div>
+      <div class="notes-box" style="white-space:pre-wrap">${e(observaciones)}</div>
     </div>
   </div>` : ""}
 
   <div class="sign-area">
     <div class="sign-line">
-      _______________________________<br/>
       Firma del Postulante<br/>
-      <strong>${form.postulante || "———"}</strong><br/>
-      DNI: ${form.dniPostulante || "————"}
+      <strong>${e(form.postulante)}</strong><br/>
+      DNI: ${e(form.dniPostulante)}
     </div>
     <div class="sign-line">
-      _______________________________<br/>
       Responsable Técnico<br/>
       Firma y Sello
     </div>
@@ -310,7 +255,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
 
   <div class="footer">
     <div class="footer-left">Sistema Techo Propio — Constructora Maza Quiroz &nbsp;|&nbsp; Generado el ${new Date().toLocaleString("es-PE")}</div>
-    <div class="footer-right">Expediente: <strong>${form.id}</strong></div>
+    <div class="footer-right">Expediente: <strong>${e(form.id)}</strong></div>
   </div>
 
 </body>
@@ -564,7 +509,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
         {(form.cargaFamiliar || []).length > 0 && (
           <div className="space-y-3">
             {(form.cargaFamiliar || []).map((integrante, index) => (
-              <div key={integrante.id} className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-4 rounded-xl bg-slate-950 border border-slate-800 relative group animate-in fade-in">
+              <div key={integrante.id || `integrante-${index}`} className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-4 rounded-xl bg-slate-950 border border-slate-800 relative group animate-in fade-in">
                 
                 <div className="sm:col-span-2">
                   <label className="text-[10px] font-semibold text-slate-400 block mb-1">Parentesco</label>
@@ -828,7 +773,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
           <Ruler className="w-4 h-4 text-sky-400" />
           <h2 className="text-xs font-black uppercase text-white tracking-wider">6. ÁREA Y LINDEROS (M2 Y METROS LINEALES)</h2>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <div>
             <label className="text-xs font-semibold text-slate-400">Área Total (m²)</label>
             <input
@@ -857,6 +802,15 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
             />
           </div>
           <div>
+            <label className="text-xs font-semibold text-slate-400">Por la Izquierda (m)</label>
+            <input
+              type="text"
+              value={form.porIzquierda || ""}
+              onChange={(e) => setForm({ ...form, porIzquierda: e.target.value })}
+              className="w-full mt-1 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono focus:outline-none transition"
+            />
+          </div>
+          <div>
             <label className="text-xs font-semibold text-slate-400">Por el Fondo (m)</label>
             <input
               type="text"
@@ -877,8 +831,8 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
         <div>
           <textarea
             rows={3}
-            value={(form as any).notas || ""}
-            onChange={(e) => setForm({ ...form, notas: e.target.value } as any)}
+            value={textoNotas(form.notas)}
+            onChange={(e) => setForm((prev) => ({ ...prev, notas: conTextoNotas(prev.notas, e.target.value) }))}
             placeholder="Observaciones técnicas sobre el expediente..."
             className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-2xl p-4 text-xs text-white focus:outline-none transition"
           />

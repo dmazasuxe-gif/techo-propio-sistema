@@ -257,3 +257,14 @@ html {
   font-size: 12px; font-weight: 600; border: 0; cursor: pointer;
 }
 .catastro-pop button:hover { background: #e2e2e6; }
+
+/* ── Visor 3D de la vivienda ─────────────────────────────────────────── */
+.viv3d canvas { display: block; touch-action: none; }
+.viv3d-labels { position: absolute; inset: 0; pointer-events: none; }
+.viv3d-label {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 10px; border-radius: 999px;
+  background: rgb(17 17 19 / 0.78); color: #fff; font-family: var(--font-inter); white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.viv3d-label .n { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.viv3d-label .s { font-size: 10px; color: #f3b27a; line-height: 1.2; font-variant-numeric: tabular-nums; }

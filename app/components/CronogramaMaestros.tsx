@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import DniLookupModal from "./DniLookupModal";
 import { printHtmlDocument } from "@/lib/print-document";
+import { esc, soles } from "@/lib/html-escape";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -249,28 +250,39 @@ export default function CronogramaMaestros({ beneficiarios }: CronogramaMaestros
     const pagosHtml = maestro.pagos.map((p, i) => `
       <tr>
         <td style="text-align:center">${i + 1}</td>
-        <td>${p.descripcion}</td>
-        <td style="text-align:center">${p.fecha}</td>
-        <td style="text-align:right">S/ ${p.monto.toLocaleString("es-PE", { minimumFractionDigits: 2 })}</td>
-        <td style="text-align:center"><span class="badge badge-${p.estado.replace(" ", "")}">${p.estado}</span></td>
+        <td>${esc(p.descripcion)}</td>
+        <td style="text-align:center;white-space:nowrap">${esc(p.fecha)}</td>
+        <td style="text-align:right;white-space:nowrap">${soles(p.monto)}</td>
+        <td style="text-align:center"><span class="badge badge-${String(p.estado || "Pendiente").replace(/\s+/g, "")}">${esc(p.estado)}</span></td>
       </tr>
     `).join("");
+    const viviendas = maestro.beneficiariosAsignados
+      .map((id) => beneficiarios.find((b) => b.id === id))
+      .filter(Boolean) as Beneficiario[];
+    const viviendasHtml = viviendas.map((b, i) => `
+      <tr>
+        <td style="text-align:center">${i + 1}</td>
+        <td style="font-weight:600">${esc(b.postulante)}</td>
+        <td style="font-family:monospace">${esc(b.dniPostulante)}</td>
+        <td>${esc([b.centroPoblado || b.distrito, b.manzana ? `Mz ${b.manzana}` : "", b.lote ? `Lt ${b.lote}` : ""].filter(Boolean).join(" · "))}</td>
+        <td style="text-align:right;white-space:nowrap">${soles(maestro.montoPorVivienda)}</td>
+      </tr>`).join("");
 
     const htmlContent = `
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8"/>
-  <title>Cronograma - ${maestro.nombre}</title>
+  <title>Cronograma - ${esc(maestro.nombre)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; background: #fff; color: #1e293b; font-size: 11px; margin: 15mm; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #fff; color: #1e293b; font-size: 11px; }
     
     .header { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color: #fff; padding: 20px 24px; border-radius: 8px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-start; }
     .header h1 { font-size: 17px; font-weight: 900; margin-bottom: 2px; }
     .header p { font-size: 10px; opacity: 0.8; }
     
-    .info-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; border: 1px solid #e2e8f0; padding: 15px; border-radius: 8px; background: #f8fafc; }
+    .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; border: 1px solid #e2e8f0; padding: 15px; border-radius: 8px; background: #f8fafc; }
     .info-box { display: flex; flex-direction: column; }
     .info-box span { font-size: 9px; font-weight: bold; color: #64748b; text-transform: uppercase; margin-bottom: 2px; }
     .info-box strong { font-size: 11px; color: #0f172a; }
@@ -301,11 +313,29 @@ export default function CronogramaMaestros({ beneficiarios }: CronogramaMaestros
   </div>
 
   <div class="info-grid">
-    <div class="info-box"><span>Nombre</span><strong>${maestro.nombre}</strong></div>
-    <div class="info-box"><span>DNI</span><strong>${maestro.dni || "—"}</strong></div>
-    <div class="info-box"><span>Celular</span><strong>${maestro.celular || "—"}</strong></div>
-    <div class="info-box"><span>Especialidad</span><strong>${maestro.especialidad || "—"}</strong></div>
+    <div class="info-box"><span>Nombre</span><strong>${esc(maestro.nombre)}</strong></div>
+    <div class="info-box"><span>DNI</span><strong>${esc(maestro.dni)}</strong></div>
+    <div class="info-box"><span>Celular</span><strong>${esc(maestro.celular)}</strong></div>
+    <div class="info-box"><span>Especialidad</span><strong>${esc(maestro.especialidad)}</strong></div>
+    <div class="info-box"><span>Monto por vivienda</span><strong>${soles(maestro.montoPorVivienda)}</strong></div>
+    <div class="info-box"><span>Viviendas asignadas</span><strong>${nViviendas}</strong></div>
   </div>
+
+  <h2 style="font-size:12px; margin-bottom:10px; color:#0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px;">Viviendas a cargo</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:30px">N°</th>
+        <th style="text-align:left">Beneficiario</th>
+        <th style="text-align:left;width:90px">DNI</th>
+        <th style="text-align:left">Ubicación</th>
+        <th style="width:100px;text-align:right">Monto</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${viviendasHtml || `<tr><td colspan="5" style="text-align:center; padding:15px; color:#64748b;">Sin viviendas asignadas</td></tr>`}
+    </tbody>
+  </table>
 
   <h2 style="font-size:12px; margin-bottom:10px; color:#0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px;">Detalle de Avances y Pagos</h2>
   <table>
@@ -326,21 +356,21 @@ export default function CronogramaMaestros({ beneficiarios }: CronogramaMaestros
   <div class="totals">
     <div class="totals-row">
       <span style="color:#64748b; font-size:10px; font-weight:bold;">CONTRATO TOTAL (${nViviendas} viv.)</span>
-      <span>S/ ${contratoTotal.toLocaleString("es-PE", { minimumFractionDigits: 2 })}</span>
+      <span>${soles(contratoTotal)}</span>
     </div>
     <div class="totals-row">
       <span style="color:#64748b; font-size:10px; font-weight:bold;">TOTAL PAGADO</span>
-      <span style="color:#166534">S/ ${pagado.toLocaleString("es-PE", { minimumFractionDigits: 2 })}</span>
+      <span style="color:#166534">${soles(pagado)}</span>
     </div>
     <div class="totals-row" style="background:#0f172a; color:white;">
       <span style="font-size:10px;">SALDO PENDIENTE</span>
-      <span>S/ ${(contratoTotal - pagado).toLocaleString("es-PE", { minimumFractionDigits: 2 })}</span>
+      <span>${soles(contratoTotal - pagado)}</span>
     </div>
   </div>
 
   <div style="margin-top: 50px; text-align:center;">
     <div style="width:200px; border-top:1px solid #64748b; margin:0 auto; padding-top:5px; font-size:10px; color:#64748b;">
-      Firma de Maestro de Obra
+      Firma de Maestro de Obra<br/><strong>${esc(maestro.nombre)}</strong><br/>DNI: ${esc(maestro.dni)}
     </div>
   </div>
 </body>

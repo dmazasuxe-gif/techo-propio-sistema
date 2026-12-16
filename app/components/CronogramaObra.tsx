@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Hourglass, TrendingUp } from "lucide-react";
 import { printHtmlDocument } from "@/lib/print-document";
+import { esc } from "@/lib/html-escape";
 
 export interface TareaGantt {
   id: string;
@@ -27,9 +28,11 @@ export const TAREAS_GANTT_INICIALES: TareaGantt[] = [
 interface CronogramaObraProps {
   tareas: TareaGantt[];
   onSave: (tareas: TareaGantt[]) => void;
+  /** Datos de la vivienda para el encabezado del PDF */
+  beneficiario?: { id?: string; postulante?: string; dniPostulante?: string; ubicacion?: string };
 }
 
-export default function CronogramaObra({ tareas: initialTareas, onSave }: CronogramaObraProps) {
+export default function CronogramaObra({ tareas: initialTareas, onSave, beneficiario }: CronogramaObraProps) {
   const [tareas, setTareas] = useState<TareaGantt[]>(
     initialTareas && initialTareas.length > 0 ? initialTareas : TAREAS_GANTT_INICIALES
   );
@@ -60,28 +63,24 @@ export default function CronogramaObra({ tareas: initialTareas, onSave }: Cronog
     setTareas(prev => prev.map(t => t.id === id ? { ...t, avancePct: pct } : t));
   };
 
-  const avanceTotalObra = Math.round(
-    tareas.reduce((acc, t) => acc + t.avancePct, 0) / tareas.length
-  );
+  const avanceTotalObra = tareas.length
+    ? Math.round(tareas.reduce((acc, t) => acc + (Number(t.avancePct) || 0), 0) / tareas.length)
+    : 0;
 
   const handleDownloadPDF = () => {
-    const itemsHtml = tareas.map(t => {
-      const avance = t.avancePct || 0;
-      const bgClass = avance === 100 ? 'bg-emerald' : (avance > 0 ? 'bg-sky' : 'bg-slate');
+    const itemsHtml = tareas.map((t) => {
+      const avance = Math.max(0, Math.min(100, Number(t.avancePct) || 0));
+      const color = avance === 100 ? "#10b981" : avance > 0 ? "#38bdf8" : "#cbd5e1";
+      const ini = Number(t.inicioSemana) || 1;
+      const fin = ini + Math.max(1, Number(t.duracionSemanas) || 1) - 1;
       return `
-        <div class="task-card">
-          <div class="task-header">
-            <div class="task-info">
-              <span class="actividad">${t.actividad}</span>
-              <span class="responsable">Responsable: ${t.responsable}</span>
-            </div>
-            <div class="task-pct">${avance}%</div>
-          </div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill ${bgClass}" style="width: ${avance}%"></div>
-          </div>
-        </div>
-      `;
+        <tr>
+          <td style="font-weight:700;color:#0f172a">${esc(t.actividad)}</td>
+          <td>${esc(t.responsable)}</td>
+          <td style="text-align:center;white-space:nowrap">Sem. ${ini}${fin > ini ? ` – ${fin}` : ""}</td>
+          <td style="vertical-align:middle"><div style="height:9px;border-radius:999px;background:#e2e8f0;overflow:hidden"><div style="height:9px;width:${avance}%;background:${color};border-radius:999px"></div></div></td>
+          <td style="text-align:right;font-family:monospace;font-weight:700">${avance}%</td>
+        </tr>`;
     }).join("");
 
     const printContent = `
@@ -103,6 +102,12 @@ export default function CronogramaObra({ tareas: initialTareas, onSave }: Cronog
     .global-progress .label { font-size: 9px; color: #94a3b8; text-transform: uppercase; font-weight: bold; margin-bottom: 4px; display: block; }
     .global-progress .value { font-size: 16px; font-weight: 900; color: #38bdf8; font-family: monospace; }
     
+    table.tasks { width: 100%; border-collapse: collapse; }
+    table.tasks th { background: #0f172a; color: #fff; padding: 8px 10px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; text-align: left; }
+    table.tasks td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; font-size: 11px; vertical-align: middle; }
+    .info { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 10px; margin-bottom: 18px; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 10px; padding: 12px 14px; }
+    .info span { display: block; font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; }
+    .info strong { font-size: 11px; color: #0f172a; }
     .task-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
     .task-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .task-info { display: flex; flex-direction: column; gap: 2px; }
@@ -124,7 +129,7 @@ export default function CronogramaObra({ tareas: initialTareas, onSave }: Cronog
   <div class="header">
     <div class="header-title">
       <h1>⏳ Cronograma de Ejecución de Obra</h1>
-      <p>Reporte de Avance Físico General</p>
+      <p>Reporte de avance físico de la vivienda</p>
     </div>
     <div class="global-progress">
       <span class="label">Avance Global</span>
@@ -132,12 +137,19 @@ export default function CronogramaObra({ tareas: initialTareas, onSave }: Cronog
     </div>
   </div>
   
-  <div class="tasks">
-    ${itemsHtml}
+  <div class="info">
+    <div><span>Beneficiario</span><strong>${esc(beneficiario?.postulante)}</strong></div>
+    <div><span>DNI</span><strong>${esc(beneficiario?.dniPostulante)}</strong></div>
+    <div><span>Ubicación</span><strong>${esc(beneficiario?.ubicacion)}</strong></div>
   </div>
 
+  <table class="tasks">
+    <thead><tr><th>Partida / Actividad</th><th style="width:110px">Responsable</th><th style="width:80px;text-align:center">Plazo</th><th style="width:150px">Avance</th><th style="width:44px;text-align:right">%</th></tr></thead>
+    <tbody>${itemsHtml}</tbody>
+  </table>
+
   <div class="footer">
-    <div>Sistema Techo Propio — Constructora Maza Quiroz</div>
+    <div>Sistema Techo Propio — Constructora Maza Quiroz${beneficiario?.id ? ` · Expediente ${esc(beneficiario.id)}` : ""}</div>
     <div>Generado el ${new Date().toLocaleString("es-PE")}</div>
   </div>
 
@@ -145,7 +157,7 @@ export default function CronogramaObra({ tareas: initialTareas, onSave }: Cronog
 </html>`;
 
     printHtmlDocument({
-      title: `Cronograma_General_Obra_${new Date().toISOString().slice(0, 10)}`,
+      title: `Cronograma_Obra_${(beneficiario?.postulante || "Vivienda").replace(/\s+/g, "_")}_${new Date().toISOString().slice(0, 10)}`,
       htmlContent: printContent,
     });
   };

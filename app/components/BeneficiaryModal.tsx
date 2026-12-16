@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Beneficiario } from "../types";
 import { UBIGEO_PERU } from "../constants/ubigeoPeru";
 import { X, ChevronDown, ChevronUp, RotateCcw, Save } from "lucide-react";
+import { conTextoNotas, textoNotas } from "@/lib/notas";
 
 interface BeneficiaryModalProps {
   isOpen: boolean;
@@ -754,8 +755,8 @@ export default function BeneficiaryModal({
                   <textarea
                     name="notas"
                     rows={4}
-                    value={form.notas || ""}
-                    onChange={handleChange}
+                    value={textoNotas(form.notas)}
+                    onChange={(e) => setForm((prev) => ({ ...prev, notas: conTextoNotas(prev.notas, e.target.value) }))}
                     placeholder="Observaciones adicionales, estado del predio, documentos adjuntos..."
                     className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl p-4 text-sm text-white focus:outline-none resize-y transition"
                   ></textarea>

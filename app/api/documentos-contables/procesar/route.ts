@@ -3,6 +3,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabase-admin';
 import { addDocumentoContable } from "@/lib/db";
 import OpenAI from "openai";
 import zlib from "zlib";
+import { RUC_EMPRESA, armarConcepto, parseFecha, parseMonto, rucValido, sumarDias } from "@/lib/factura";
 
 export const maxDuration = 60;
 
@@ -98,6 +99,9 @@ export async function POST(req: Request) {
     if (!file) {
       return NextResponse.json({ error: "No se proporcionó ningún archivo." }, { status: 400 });
     }
+    if (file.size > 15 * 1024 * 1024) {
+      return NextResponse.json({ error: "El archivo pesa más de 15 MB." }, { status: 413 });
+    }
 
     const sanitizedName = file.name.replace(/[^a-zA-Z0-9_.\-()áéíóúñÁÉÍÓÚÑ ]/g, "_");
     const uniqueName = `${Date.now()}_${sanitizedName}`;
@@ -151,18 +155,19 @@ Tu labor es examinar este comprobante y extraer con total exactitud todos los da
 
 REGLAS CRÍTICAS DE EXTRACCIÓN (PERÚ / SUNAT):
 1. "emisor": Razón Social o Nombre completo del PROVEEDOR o empresa que VENDE y emite la factura (el vendedor).
-   - ATENCIÓN: Si en el comprobante figura "CLIENTE: CONSTRUCTORA MAZA QUIROZ E.I.R.L.", esa es la empresa compradora/cliente, NO es el emisor. El emisor es la otra empresa o persona que emitió el comprobante.
-2. "ruc": Número de RUC del PROVEEDOR/EMISOR (11 dígitos numéricos peruanos, ej: 10472490228 o 20608453866). Si hay dos RUCs, toma el del emisor que vende.
+   - ATENCIÓN: "CONSTRUCTORA MAZA QUIROZ E.I.R.L." (RUC ${RUC_EMPRESA}) es SIEMPRE el CLIENTE que compra, NUNCA el emisor. El emisor es la otra empresa o persona, normalmente arriba del documento junto al logo.
+2. "ruc": RUC del PROVEEDOR/EMISOR (11 dígitos, empieza con 10, 15, 17 o 20). NUNCA devuelvas ${RUC_EMPRESA}: ese es el RUC del cliente.
 3. "tipoDocumento": "Factura", "Boleta de Venta", "Recibo por Honorarios", "Nota de Crédito" o "Comprobante".
 4. "numeroDocumento": Serie y número del comprobante (ej: F001-00000168, B002-45, etc.).
-5. "fecha": Fecha de emisión en formato YYYY-MM-DD (ej: 2026-10-10).
-6. "monto": Monto TOTAL a pagar en número decimal (ej. 71.00, 1540.50), sin símbolos de moneda.
+5. "fecha": Fecha de EMISIÓN en formato YYYY-MM-DD (ej: 2026-10-10). En Perú las fechas se escriben día/mes/año: 05/10/2026 es 5 de octubre. No uses la fecha de vencimiento.
+6. "monto": IMPORTE TOTAL a pagar (incluye IGV) como número decimal (ej. 71.00, 1540.50), sin símbolos ni separadores de miles.
 7. "concepto": Descripción detallada y completa de TODOS los productos, materiales o servicios adquiridos (ej: "CHICHA DE JORA 1 LT (Cant: 1), ARROZ NORTEÑO CON PANCETA CROCANTE (Cant: 1), TRIO DE MINI CAUSAS (Cant: 1)"). No omitas los nombres de los productos.
 8. "subtotal": Subtotal o base imponible si figura (número decimal, opcional).
 9. "igv": Monto del IGV si figura (número decimal, opcional).
 10. "moneda": "PEN" para Soles o "USD" para Dólares.
 
-Responde únicamente con un objeto json válido con esta estructura exacta.`;
+Si un dato no aparece o no se lee con seguridad, devuélvelo como null (no inventes).
+Responde únicamente con un objeto json válido con las claves: emisor, ruc, tipoDocumento, numeroDocumento, fecha, monto, concepto, subtotal, igv, moneda.`;
 
     let messagesContent: any[] = [];
 
@@ -222,9 +227,10 @@ Responde únicamente con un objeto json válido con esta estructura exacta.`;
       ];
     }
 
-    // Consulta al modelo OpenAI GPT-4o-mini
+    // Modelo con visión. gpt-4o lee fotos y escaneos con mucha más precisión que gpt-4o-mini;
+    // se puede cambiar con la variable INVOICE_AI_MODEL.
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: process.env.INVOICE_AI_MODEL || "gpt-4o",
       response_format: { type: "json_object" },
       temperature: 0.1,
       messages: [
@@ -244,49 +250,50 @@ Responde únicamente con un objeto json válido con esta estructura exacta.`;
       return NextResponse.json({ error: "No se pudo interpretar la respuesta de la IA." }, { status: 500 });
     }
 
-    // Normalización de datos extraídos
-    const montoNormalizado =
-      typeof parsedData.monto === "number"
-        ? parsedData.monto
-        : parseFloat(String(parsedData.monto || "0").replace(/[^0-9.]/g, "")) || 0;
+    // ── Normalización y validación de lo que devolvió la IA ──
+    const subtotal = parseMonto(parsedData.subtotal);
+    const igv = parseMonto(parsedData.igv);
+    let monto = parseMonto(parsedData.monto) ?? 0;
+    if (!monto && subtotal != null) monto = Math.round((subtotal + (igv ?? 0)) * 100) / 100;
 
-    // Normalizar concepto si viene como Array
     let conceptoTexto = "";
-    if (Array.isArray(parsedData.concepto)) {
-      conceptoTexto = parsedData.concepto.join(", ");
-    } else if (typeof parsedData.concepto === "string") {
-      conceptoTexto = parsedData.concepto.trim();
-    } else {
-      conceptoTexto = "Gasto o servicio facturado";
-    }
+    if (Array.isArray(parsedData.concepto)) conceptoTexto = parsedData.concepto.join(", ");
+    else if (typeof parsedData.concepto === "string") conceptoTexto = parsedData.concepto.trim();
+    if (!conceptoTexto) conceptoTexto = "Gasto o servicio facturado";
 
-    const fechaDoc = parsedData.fecha || new Date().toISOString().split("T")[0];
+    const fechaDoc = parseFecha(parsedData.fecha) || new Date().toISOString().split("T")[0];
+    const fechaAlertaSugerida = sumarDias(fechaDoc, 25);
 
-    // Cálculo automático del plazo de entrega al contador (25 días por defecto)
-    let fechaAlertaSugerida = "";
-    try {
-      const d = new Date(fechaDoc);
-      if (!isNaN(d.getTime())) {
-        d.setDate(d.getDate() + 25);
-        fechaAlertaSugerida = d.toISOString().split("T")[0];
-      }
-    } catch {
-      fechaAlertaSugerida = "";
+    // RUC del emisor: nunca el de la constructora; si la IA se equivocó, se busca otro RUC válido en el texto
+    let ruc = String(parsedData.ruc ?? "").replace(/\D/g, "");
+    const avisos: string[] = [];
+    if (!ruc || ruc === RUC_EMPRESA || !rucValido(ruc)) {
+      const textoPlano = messagesContent.map((m) => (m.type === "text" ? m.text : "")).join(" ");
+      const candidato = (textoPlano.match(/\b(10|15|16|17|20)\d{9}\b/g) || []).find((r) => r !== RUC_EMPRESA && rucValido(r));
+      if (candidato) ruc = candidato;
+      else if (ruc === RUC_EMPRESA) ruc = "";
+      if (!ruc || !rucValido(ruc)) avisos.push("Revisa el RUC del proveedor: no se pudo leer con seguridad.");
     }
+    if (!monto) avisos.push("Revisa el monto total: no se pudo leer.");
+    if (!parseFecha(parsedData.fecha)) avisos.push("Revisa la fecha de emisión: se puso la de hoy.");
+
+    const moneda = String(parsedData.moneda || "PEN").toUpperCase().includes("USD") ? "USD" : "PEN";
+    const numeroDocumento = String(parsedData.numeroDocumento ?? "").toUpperCase().replace(/\s+/g, "").slice(0, 30);
 
     const datosFinales = {
       tipoDocumento: parsedData.tipoDocumento || "Factura",
-      numeroDocumento: parsedData.numeroDocumento || "",
+      numeroDocumento,
       fecha: fechaDoc,
-      emisor: parsedData.emisor || "Proveedor General",
-      ruc: parsedData.ruc ? String(parsedData.ruc).replace(/\D/g, "") : "",
+      emisor: (parsedData.emisor || "").toString().trim() || "Proveedor General",
+      ruc,
       concepto: conceptoTexto,
-      monto: montoNormalizado,
-      subtotal: typeof parsedData.subtotal === "number" ? parsedData.subtotal : null,
-      igv: typeof parsedData.igv === "number" ? parsedData.igv : null,
-      moneda: parsedData.moneda || "PEN",
+      monto,
+      subtotal,
+      igv,
+      moneda,
       fechaAlerta: fechaAlertaSugerida,
       urlArchivo: publicUrl,
+      avisos,
     };
 
     let savedDoc = null;
@@ -298,7 +305,9 @@ Responde únicamente con un objeto json válido con esta estructura exacta.`;
         monto: datosFinales.monto,
         emisor: datosFinales.emisor,
         ruc: datosFinales.ruc,
-        concepto: `${datosFinales.concepto}${fechaAlertaSugerida ? ` [ENTREGA_CONTADOR:${fechaAlertaSugerida}]` : ""}`,
+        concepto: armarConcepto(datosFinales.concepto, {
+          nro: numeroDocumento || undefined, moneda, subtotal: subtotal ?? undefined, igv: igv ?? undefined, entrega: fechaAlertaSugerida || undefined,
+        }),
         urlArchivo: publicUrl,
         estado: "Pendiente Contador",
       });

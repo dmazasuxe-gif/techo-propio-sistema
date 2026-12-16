@@ -2,6 +2,8 @@
 
 import React, { useState, useRef } from "react";
 import { Beneficiario, Desembolso, Financiera } from "../types";
+import { printHtmlDocument } from "@/lib/print-document";
+import { esc, soles } from "@/lib/html-escape";
 import {
   CreditCard,
   Building2,
@@ -197,20 +199,69 @@ export default function CronogramaPagos({ beneficiarios }: CronogramaPagosProps)
   const [isExportingPDF, setIsExportingPDF] = useState<string | null>(null);
 
   const handleExportFinancieraPDF = async (fin: Financiera) => {
+    // Se genera en el navegador (igual que las demás fichas): no depende del servidor
+    // ni deja copias del reporte con datos personales en el almacenamiento.
+    setIsExportingPDF(fin.id);
     try {
-      setIsExportingPDF(fin.id);
-      const res = await fetch("/api/financieras/pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ financiera: fin, beneficiarios })
+      const des = fin.desembolsos || [];
+      const total = des.reduce((acc, d) => acc + (Number(d?.monto) || 0), 0);
+      const recibido = des.filter((d) => d?.estado === "Desembolsado").reduce((acc, d) => acc + (Number(d?.monto) || 0), 0);
+      const color = (estado: string) => (estado === "Desembolsado" ? "#10b981" : estado === "En trámite" ? "#0ea5e9" : "#64748b");
+      const filas = des.map((d, i) => {
+        const bens = (d.beneficiariosAsignados || []).map((id) => beneficiarios.find((x) => x.id === id)).filter(Boolean) as Beneficiario[];
+        return `
+        <tr>
+          <td style="text-align:center">${i + 1}</td>
+          <td><strong>${esc(d.hito)}</strong></td>
+          <td style="text-align:center;white-space:nowrap">${esc(d.fecha)}</td>
+          <td style="text-align:right;white-space:nowrap;font-family:monospace;font-weight:700">${soles(d.monto)}</td>
+          <td style="text-align:center"><span style="display:inline-block;padding:2px 8px;border-radius:4px;color:#fff;font-size:9px;font-weight:700;background:${color(String(d.estado))}">${esc(d.estado)}</span></td>
+        </tr>
+        <tr class="sub">
+          <td></td>
+          <td colspan="4">${bens.length ? `<span class="lbl">Beneficiarios (${bens.length}):</span> ${bens.map((b) => `${esc(b.postulante)} <span class="dni">${esc(b.dniPostulante, "")}</span>`).join(" · ")}` : `<span class="lbl">Sin beneficiarios asignados</span>`}</td>
+        </tr>`;
+      }).join("");
+
+      const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"/><title>Reporte de Financiera</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; font-size: 11px; }
+  .header { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color: #fff; padding: 18px 22px; border-radius: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .header h1 { font-size: 17px; font-weight: 900; margin-bottom: 3px; }
+  .header p { font-size: 10px; opacity: 0.75; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+  .stat span { display: block; font-size: 9px; color: #64748b; font-weight: 700; text-transform: uppercase; margin-bottom: 3px; }
+  .stat strong { font-size: 15px; font-family: monospace; color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; }
+  th { background: #0f172a; color: #fff; padding: 8px; font-size: 9px; text-transform: uppercase; text-align: left; }
+  td { padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  tr.sub td { padding-top: 0; color: #475569; font-size: 10px; border-bottom: 1px solid #cbd5e1; }
+  .lbl { font-weight: 700; color: #64748b; }
+  .dni { font-family: monospace; color: #94a3b8; }
+  .footer { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 10px; display: flex; justify-content: space-between; font-size: 9px; color: #94a3b8; }
+</style></head><body>
+  <div class="header">
+    <div><h1>🏦 Reporte de Entidad Financiera</h1><p>Programa Techo Propio — Constructora Maza Quiroz</p></div>
+    <div style="text-align:right"><div style="font-size:14px;font-weight:900;color:#7dd3fc">${esc(fin.nombre)}</div><div style="font-size:9px;opacity:0.75">Emitido: ${new Date().toLocaleDateString("es-PE")}</div></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>Total programado</span><strong>${soles(total)}</strong></div>
+    <div class="stat"><span>Total desembolsado</span><strong style="color:#059669">${soles(recibido)}</strong></div>
+    <div class="stat"><span>Saldo por recibir</span><strong>${soles(total - recibido)}</strong></div>
+  </div>
+  <table>
+    <thead><tr><th style="width:30px;text-align:center">N°</th><th>Hito / Desembolso</th><th style="width:90px;text-align:center">Fecha</th><th style="width:110px;text-align:right">Monto</th><th style="width:100px;text-align:center">Estado</th></tr></thead>
+    <tbody>${filas || `<tr><td colspan="5" style="text-align:center;padding:16px;color:#64748b">No hay desembolsos registrados.</td></tr>`}</tbody>
+  </table>
+  <div class="footer"><div>Sistema Techo Propio — Constructora Maza Quiroz</div><div>Generado el ${new Date().toLocaleString("es-PE")}</div></div>
+</body></html>`;
+
+      await printHtmlDocument({
+        title: `Reporte_${(fin.nombre || "Financiera").replace(/\s+/g, "_")}_${new Date().toISOString().slice(0, 10)}`,
+        htmlContent: html,
       });
-      if (!res.ok) throw new Error("Error generando PDF");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Reporte_${fin.nombre.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`;
-      a.click();
     } catch (err) {
       console.error(err);
       alert("No se pudo generar el PDF");

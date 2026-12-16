@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import confetti from "canvas-confetti";
 import { Beneficiario, Dimensiones, Insumo, PartidaAPU } from "../types";
 import { BENEFICIARIOS_INICIALES } from "../constants/initialData";
@@ -31,7 +31,7 @@ import ExpedientesView from "../components/ExpedientesView";
 import FullRegistrationForm from "../components/FullRegistrationForm";
 import InteractivePlano from "../components/InteractivePlano";
 import PresupuestoSheet from "../components/PresupuestoSheet";
-import CronogramaObra from "../components/CronogramaObra";
+import CronogramaObra, { type TareaGantt } from "../components/CronogramaObra";
 import PlanosIngenieria from "../components/PlanosIngenieria";
 import CronogramaPagos from "../components/CronogramaPagos";
 import CronogramaMaestros from "../components/CronogramaMaestros";
@@ -41,6 +41,7 @@ import { LandingCMS } from "./components/LandingCMS";
 import DocumentosContables from "../components/DocumentosContables";
 import ModelosViviendaAdmin from "../components/admin/ModelosViviendaAdmin";
 import UbicacionesView from "../components/ubicaciones/UbicacionesView";
+import { conDatoNotas, datoNotas } from "@/lib/notas";
 
 const VIEW_META: Record<
   NavView,
@@ -117,6 +118,9 @@ export default function Home() {
   };
 
   const selectedBeneficiary = beneficiarios.find((b) => b.id === selectedId);
+  // Cronograma de obra guardado en el expediente (memorizado: si se recalcula en cada render,
+  // el componente pierde los cambios que el usuario aún no guardó)
+  const tareasObra = useMemo<TareaGantt[]>(() => datoNotas<TareaGantt[]>(selectedBeneficiary?.notas, "cronogramaObra") || [], [selectedBeneficiary?.notas]);
 
   const handleNavSelect = (view: NavView) => {
     setActiveNavView(view);
@@ -142,14 +146,8 @@ export default function Home() {
 
   const handleSaveExpedienteData = (key: string, data: any) => {
     if (!selectedBeneficiary) return;
-    let notasObj: any = {};
-    if (selectedBeneficiary.notas) {
-      try {
-        notasObj = JSON.parse(selectedBeneficiary.notas);
-      } catch {}
-    }
-    notasObj[key] = data;
-    const updatedBeneficiario = { ...selectedBeneficiary, notas: JSON.stringify(notasObj) };
+    // conserva las observaciones escritas por el usuario
+    const updatedBeneficiario = { ...selectedBeneficiary, notas: conDatoNotas(selectedBeneficiary.notas, key, data) };
     handleEditBeneficiary(updatedBeneficiario);
   };
 
@@ -491,16 +489,14 @@ export default function Home() {
                   )}
                   {activeTab === "gantt" && (
                     <CronogramaObra
-                      tareas={(() => {
-                        if (selectedBeneficiary?.notas) {
-                          try {
-                            const parsed = JSON.parse(selectedBeneficiary.notas);
-                            if (parsed.cronogramaObra) return parsed.cronogramaObra;
-                          } catch {}
-                        }
-                        return [];
-                      })()}
+                      tareas={tareasObra}
                       onSave={(tareas) => handleSaveExpedienteData("cronogramaObra", tareas)}
+                      beneficiario={selectedBeneficiary ? {
+                        id: selectedBeneficiary.id,
+                        postulante: selectedBeneficiary.postulante,
+                        dniPostulante: selectedBeneficiary.dniPostulante,
+                        ubicacion: [selectedBeneficiary.centroPoblado || selectedBeneficiary.distrito, selectedBeneficiary.manzana ? `Mz ${selectedBeneficiary.manzana}` : "", selectedBeneficiary.lote ? `Lt ${selectedBeneficiary.lote}` : ""].filter(Boolean).join(" · "),
+                      } : undefined}
                     />
                   )}
                   {activeTab === "planos" && (

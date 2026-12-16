@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { DocumentoContable } from "../types";
 import confetti from "canvas-confetti";
+import { armarConcepto, leerFactura, simboloMoneda } from "@/lib/factura";
 import {
   Receipt,
   FileText,
@@ -93,10 +94,33 @@ function getFechaEntregaContador(doc: DocumentoContable): {
   return { fechaLimite, diasRestantes, esEntregado, estadoAlerta };
 }
 
-// Limpia el concepto removiendo la etiqueta interna de fecha de entrega
+// Limpia el concepto removiendo las etiquetas internas (N° de comprobante, moneda, IGV, entrega)
 function cleanConcepto(concepto?: string): string {
   if (!concepto) return "Sin concepto";
-  return concepto.replace(/\[ENTREGA_CONTADOR:[^\]]*\]/g, "").trim() || "Gasto o compra facturada";
+  return leerFactura(concepto).texto || "Gasto o compra facturada";
+}
+
+// Reduce fotos grandes del celular antes de subirlas (Vercel no acepta más de ~4.5 MB por envío)
+async function prepararArchivo(file: File): Promise<File> {
+  const isImage = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+  if (!isImage) {
+    if (file.size > 4 * 1024 * 1024) {
+      throw new Error("El PDF pesa más de 4 MB. Vuelve a exportarlo más liviano o sube una foto de la factura.");
+    }
+    return file;
+  }
+  if (file.size < 1.5 * 1024 * 1024) return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return file;
+  const max = 2200; // suficiente para leer letras pequeñas de la factura
+  const k = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * k);
+  canvas.height = Math.round(bitmap.height * k);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.86));
+  if (!blob) return file;
+  return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
 export default function DocumentosContables() {
@@ -115,6 +139,7 @@ export default function DocumentosContables() {
   const [uploadingAi, setUploadingAi] = useState(false);
   const [aiStepText, setAiStepText] = useState("");
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiAvisos, setAiAvisos] = useState<string[]>([]);
 
   // Formulario de revisión / guardado
   const [formData, setFormData] = useState<{
@@ -128,6 +153,9 @@ export default function DocumentosContables() {
     concepto: string;
     urlArchivo: string;
     estado: string;
+    moneda?: string;
+    subtotal?: number | null;
+    igv?: number | null;
   }>({
     tipoDocumento: "Factura",
     numeroDocumento: "",
@@ -273,8 +301,9 @@ export default function DocumentosContables() {
     try {
       setAiStepText("Subiendo comprobante a Supabase Storage...");
 
+      const listo = await prepararArchivo(file);
       const bodyData = new FormData();
-      bodyData.append("file", file);
+      bodyData.append("file", listo);
       bodyData.append("autoSave", "false");
 
       setTimeout(() => {
@@ -286,7 +315,10 @@ export default function DocumentosContables() {
         body: bodyData,
       });
 
-      const result = await res.json();
+      if (res.status === 413) {
+        throw new Error("El archivo es demasiado pesado para subirlo. Prueba con una foto o un PDF más liviano.");
+      }
+      const result = await res.json().catch(() => ({ error: "Respuesta inválida del servidor." }));
 
       if (!res.ok || !result.ok) {
         throw new Error(result.error || "No se pudo extraer la información del comprobante.");
@@ -319,7 +351,11 @@ export default function DocumentosContables() {
         concepto: datos.concepto || "",
         urlArchivo: urlArchivo || "",
         estado: "Pendiente Contador",
+        moneda: datos.moneda || "PEN",
+        subtotal: datos.subtotal ?? null,
+        igv: datos.igv ?? null,
       });
+      setAiAvisos(Array.isArray(datos.avisos) ? datos.avisos : []);
 
       setIsFormReady(true);
       confetti({ particleCount: 40, spread: 60, origin: { y: 0.6 } });
@@ -355,11 +391,22 @@ export default function DocumentosContables() {
       return;
     }
 
+    const nro = (formData.numeroDocumento || "").toUpperCase().replace(/\s+/g, "");
+    const ruc = formData.ruc.replace(/\D/g, "");
+    if (nro && ruc) {
+      const repetido = docs.find((d) => (d.ruc || "") === ruc && (leerFactura(d.concepto).nro || "") === nro);
+      if (repetido && !confirm(`Este comprobante (${nro} de RUC ${ruc}) ya está registrado. ¿Guardarlo de todas formas?`)) return;
+    }
+
     setSavingDoc(true);
     try {
-      const conceptoConAlerta = `${formData.concepto.trim()}${
-        formData.fechaAlerta ? ` [ENTREGA_CONTADOR:${formData.fechaAlerta}]` : ""
-      }`;
+      const conceptoConAlerta = armarConcepto(formData.concepto, {
+        nro: nro || undefined,
+        moneda: formData.moneda,
+        subtotal: formData.subtotal ?? undefined,
+        igv: formData.igv ?? undefined,
+        entrega: formData.fechaAlerta || undefined,
+      });
 
       const payload: DocumentoContable = {
         id: `DOC-CONT-${Date.now()}`,
@@ -367,7 +414,7 @@ export default function DocumentosContables() {
         fecha: formData.fecha,
         monto: parseFloat(formData.monto) || 0,
         emisor: formData.emisor.trim(),
-        ruc: formData.ruc.trim(),
+        ruc,
         concepto: conceptoConAlerta,
         urlArchivo: formData.urlArchivo,
         estado: formData.estado || "Pendiente Contador",
@@ -682,6 +729,7 @@ export default function DocumentosContables() {
             onClick={() => {
               setIsFormReady(false);
               setAiError(null);
+              setAiAvisos([]);
               setIsAiModalOpen(true);
             }}
             className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-white font-bold text-xs sm:text-sm px-4 sm:px-5 py-2.5 rounded-2xl shadow-lg shadow-emerald-500/25 transition-all"
@@ -788,7 +836,7 @@ export default function DocumentosContables() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {doc.tipoDocumento}
+                      {doc.tipoDocumento}{leerFactura(doc.concepto).nro ? ` · ${leerFactura(doc.concepto).nro}` : ""}
                     </span>
                     {/* Badge de Alerta de Entrega */}
                     {alerta.esEntregado ? (
@@ -811,7 +859,7 @@ export default function DocumentosContables() {
                   </div>
 
                   <span className="text-base font-black text-emerald-400">
-                    S/ {Number(doc.monto).toFixed(2)}
+                    {simboloMoneda(leerFactura(doc.concepto).moneda)} {Number(doc.monto).toFixed(2)}
                   </span>
                 </div>
 
@@ -943,7 +991,7 @@ export default function DocumentosContables() {
                       <td className="px-5 py-4">
                         <div className="font-bold text-white flex items-center gap-1.5">
                           <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            {doc.tipoDocumento}
+                            {doc.tipoDocumento}{leerFactura(doc.concepto).nro ? ` · ${leerFactura(doc.concepto).nro}` : ""}
                           </span>
                         </div>
                         <div className="text-xs text-slate-400 font-mono mt-1">
@@ -962,7 +1010,7 @@ export default function DocumentosContables() {
                       </td>
                       <td className="px-5 py-4">
                         <span className="font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 whitespace-nowrap">
-                          S/ {Number(doc.monto).toFixed(2)}
+                          {simboloMoneda(leerFactura(doc.concepto).moneda)} {Number(doc.monto).toFixed(2)}
                         </span>
                       </td>
 
@@ -1173,6 +1221,11 @@ export default function DocumentosContables() {
               )}
 
               {/* Formulario de revisión tras extracción con IA */}
+              {isFormReady && aiAvisos.length > 0 && (
+                <div className="mb-3 space-y-1 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  {aiAvisos.map((a, i) => <p key={i}>⚠️ {a}</p>)}
+                </div>
+              )}
               {isFormReady && (
                 <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
                   <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between">
@@ -1209,6 +1262,19 @@ export default function DocumentosContables() {
                         <option value="Nota de Crédito">Nota de Crédito</option>
                         <option value="Comprobante">Comprobante / Ticket</option>
                       </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        N° de Comprobante (Serie-Número)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="ej: F001-00000168"
+                        value={formData.numeroDocumento || ""}
+                        onChange={(e) => setFormData({ ...formData, numeroDocumento: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
+                      />
                     </div>
 
                     <div>
@@ -1250,7 +1316,7 @@ export default function DocumentosContables() {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">
-                        Monto Total (S/.)
+                        Monto Total ({formData.moneda === "USD" ? "US$" : "S/"}){formData.igv != null ? ` · IGV ${Number(formData.igv).toFixed(2)}` : ""}
                       </label>
                       <input
                         type="number"
@@ -1413,6 +1479,16 @@ export default function DocumentosContables() {
                     <option value="Nota de Crédito">Nota de Crédito</option>
                     <option value="Comprobante">Comprobante</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">N° de Comprobante</label>
+                  <input
+                    type="text"
+                    placeholder="ej: F001-00000168"
+                    value={formData.numeroDocumento || ""}
+                    onChange={(e) => setFormData({ ...formData, numeroDocumento: e.target.value.toUpperCase() })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:border-sky-500 focus:outline-none"
+                  />
                 </div>
 
                 <div>

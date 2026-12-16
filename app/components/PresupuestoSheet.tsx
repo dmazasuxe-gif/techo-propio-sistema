@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { Dimensiones, Insumo, PartidaAPU } from "../types";
 import { TrendingUp, Trees, Coins, Edit3, ShieldCheck, Plus, Trash2, FileText, Download, Loader2 } from "lucide-react";
 import { printHtmlDocument } from "@/lib/print-document";
+import { longitudMuros } from "@/lib/vivienda-layout";
+import { esc } from "@/lib/html-escape";
 
 interface CustomBudgetItem {
   id: string;
@@ -51,10 +53,8 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
 
   // Re-cálculo de Metrados
   const areaPlanta = largo * ancho;
-  const longTotalMuros = (2 * (largo + ancho)) + 
-    (habitaciones >= 1 ? ancho : 0) + 
-    (habitaciones >= 2 ? (largo * 0.5) : 0) + 
-    (ancho * 0.6) + (largo * 0.25);
+  // Muros exteriores + interiores según la distribución real (la misma del modelo 3D)
+  const longTotalMuros = longitudMuros(dimensiones);
 
   const getMetrado = (item: string): number => {
     switch (item) {
@@ -147,16 +147,19 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
 
     const fmt = (n: number) => n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-    const itemsHtml = allItems.map((item, idx) => `
+    const n2 = (v: unknown) => fmt(Number(v) || 0);
+    const itemsHtml = allItems.length
+      ? allItems.map((item, idx) => `
       <tr class="${idx % 2 === 0 ? '' : 'alt-row'}">
-        <td class="code-col">${item.item}</td>
-        <td class="desc-col">${item.descripcion}${item.isCustom ? ' <span class="custom-badge">Personalizado</span>' : ''}</td>
-        <td class="center-col">${item.unidad}</td>
-        <td class="num-col">${item.metrado.toFixed(2)}</td>
-        <td class="num-col">${item.unitario.toFixed(2)}</td>
-        <td class="num-col total-col">${item.parcial.toFixed(2)}</td>
+        <td class="code-col">${esc(item.item)}</td>
+        <td class="desc-col">${esc(item.descripcion)}</td>
+        <td class="center-col">${esc(item.unidad)}</td>
+        <td class="num-col">${n2(item.metrado)}</td>
+        <td class="num-col">${n2(item.unitario)}</td>
+        <td class="num-col total-col">${n2(item.parcial)}</td>
       </tr>
-    `).join("");
+    `).join("")
+      : `<tr><td colspan="6" style="text-align:center;padding:16px;color:#64748b">Aún no hay partidas en el presupuesto.</td></tr>`;
 
     const printContent = `
 <!DOCTYPE html>
@@ -194,11 +197,15 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
     .summary-row .label { color: #475569; font-weight: 600; }
     .summary-row .value { font-family: monospace; font-weight: 700; color: #1e293b; }
     .summary-row.total .value { color: #34d399; font-size: 13px; }
+    .summary-row.total .label { color: #ffffff; }
+    .obra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px; padding: 10px 12px; }
+    .obra span { display: block; font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; }
+    .obra strong { font-size: 10px; color: #0f172a; }
     
     .footer { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 8px; display: flex; justify-content: space-between; align-items: center; }
     .footer-left { font-size: 8px; color: #94a3b8; }
     
-    .watermark { position: fixed; bottom: 30mm; left: 50%; transform: translateX(-50%); font-size: 55px; color: rgba(15,23,42,0.03); font-weight: 900; white-space: nowrap; pointer-events: none; z-index: 0; }
+    .watermark { display: none; position: fixed; bottom: 30mm; left: 50%; transform: translateX(-50%); font-size: 55px; color: rgba(15,23,42,0.03); font-weight: 900; white-space: nowrap; pointer-events: none; z-index: 0; }
   </style>
 </head>
 <body>
@@ -215,6 +222,13 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
     </div>
   </div>
   
+  <div class="obra">
+    <div><span>Frente × Fondo</span><strong>${largo.toFixed(2)} × ${ancho.toFixed(2)} m</strong></div>
+    <div><span>Área construida</span><strong>${(largo * ancho).toFixed(2)} m²</strong></div>
+    <div><span>Dormitorios</span><strong>${habitaciones}</strong></div>
+    <div><span>Altura de muros</span><strong>${altura.toFixed(2)} m</strong></div>
+  </div>
+
   <table>
     <thead>
       <tr>
