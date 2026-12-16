@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowUpRight, FileText, ImageIcon, Link2, MapPin, PhoneCall, PlayCircle } from "lucide-react";
+import { ArrowUpRight, Box, FileText, ImageIcon, Link2, MapPin, PhoneCall, PlayCircle } from "lucide-react";
 import type { AvnResource, AvnSection as AvnSectionData } from "@/lib/landing_db";
 import { Container, PillLink, Rise, SectionHead } from "./ui";
 
@@ -106,6 +106,24 @@ export default function AvnSection({
                       <p className="mt-4 max-w-[62ch] whitespace-pre-wrap text-[16px] leading-[1.65] text-ink-soft" style={getStyle(`avn.projects.${i}.desc`)}>
                         {project.desc}
                       </p>
+                    )}
+
+                    {project.showroomSlug && (
+                      <a
+                        href={`/showroom/${project.showroomSlug}`}
+                        className="group mt-6 flex min-h-[64px] items-center justify-between gap-3 rounded-[22px] bg-ink py-2 pl-2 pr-5 text-white transition-colors hover:bg-black"
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className="flex size-12 shrink-0 items-center justify-center rounded-[16px] bg-white/10">
+                            <Box className="size-5" />
+                          </span>
+                          <span>
+                            <span className="block text-[16px] font-medium tracking-[-0.01em]">Ver showroom 3D</span>
+                            <span className="block text-[13px] text-white/65">Recorre la lotización y elige tu lote</span>
+                          </span>
+                        </span>
+                        <ArrowUpRight className="size-5 shrink-0 transition-transform duration-500 ease-out-expo group-hover:rotate-45" />
+                      </a>
                     )}
 
                     {project.resources.length > 0 && (

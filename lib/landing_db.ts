@@ -143,6 +143,8 @@ export interface AvnProject {
   desc: string;
   image?: string;
   resources: AvnResource[];
+  /** Showroom 3D interactivo de la lotización (página /showroom/<slug>) */
+  showroomSlug?: string;
 }
 
 export interface AvnSection {

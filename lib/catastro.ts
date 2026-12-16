@@ -57,7 +57,12 @@ export function normalizeText(s: string | undefined | null): string {
 
 /** "Mz. 09", "MZ-9", "9" → "9";  "6-A", "6 a" → "6A" */
 export function normalizeMz(s: string | undefined | null): string {
-  const t = normalizeText(s).replace(/^(MANZANA|MZA|MZ|M)/, '');
+  // "MZ-A" → "A" (no confundir con la abreviatura "MZA"): se quita el prefijo más largo que deje algo
+  const full = normalizeText(s);
+  let t = full;
+  for (const p of ['MANZANA', 'MZA', 'MZ', 'M']) {
+    if (full.startsWith(p) && full.length > p.length) { t = full.slice(p.length); break; }
+  }
   return t.replace(/^0+(?=\d)/, '');
 }
 

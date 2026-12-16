@@ -2,8 +2,9 @@
 
 import React, { useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, FileText, ImageIcon, Link2, Loader2, PlayCircle, Plus, Trash2, UploadCloud,
+  ArrowDown, ArrowUp, Box, ExternalLink, FileText, ImageIcon, Link2, Loader2, PlayCircle, Plus, Trash2, UploadCloud,
 } from "lucide-react";
+import ShowroomManager from "./ShowroomManager";
 import { supabase } from "@/lib/supabase";
 import type { AvnProject, AvnResource, AvnResourceType, AvnSection } from "@/lib/landing_db";
 
@@ -111,6 +112,7 @@ export default function AvnEditor({ avn, onChange }: { avn: AvnSection; onChange
     [list[i], list[j]] = [list[j], list[i]];
     set({ projects: list });
   };
+  const [showroomDe, setShowroomDe] = useState<number | null>(null);
   const setResource = (pi: number, ri: number, patch: Partial<AvnResource>) =>
     setProject(pi, { resources: avn.projects[pi].resources.map((r, idx) => (idx === ri ? { ...r, ...patch } : r)) });
 
@@ -234,6 +236,29 @@ export default function AvnEditor({ avn, onChange }: { avn: AvnSection; onChange
                 </div>
               </div>
 
+              {/* Showroom 3D */}
+              <div className="mt-6 flex flex-col gap-3 rounded-[20px] bg-[#17181a] p-4 text-white sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-white/10"><Box className="size-5" /></span>
+                  <div>
+                    <p className="text-[15px] font-medium">Showroom 3D de la lotización</p>
+                    <p className="text-[13px] text-white/65">
+                      {p.showroomSlug ? "Activo: los visitantes ven el botón “Ver showroom 3D”." : "Sube el plano DXF y muestra cada lote con su precio y estado."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {p.showroomSlug && (
+                    <a href={`/showroom/${p.showroomSlug}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-[13px] font-medium hover:bg-white/20">
+                      <ExternalLink className="size-4" /> Ver
+                    </a>
+                  )}
+                  <button type="button" onClick={() => setShowroomDe(pi)} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-[#17181a] hover:bg-white/90">
+                    {p.showroomSlug ? "Editar lotes y terreno" : "Crear showroom 3D"}
+                  </button>
+                </div>
+              </div>
+
               {/* Archivos y enlaces */}
               <div className="mt-6 border-t border-[#17181a]/10 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -291,6 +316,25 @@ export default function AvnEditor({ avn, onChange }: { avn: AvnSection; onChange
           ))}
         </div>
       </div>
+
+      {showroomDe !== null && avn.projects[showroomDe] && (
+        <ShowroomManager
+          slug={avn.projects[showroomDe].showroomSlug}
+          nombreProyecto={avn.projects[showroomDe].title}
+          ubicacionProyecto={avn.projects[showroomDe].location}
+          onGuardado={(slug) => {
+            const nuevo = avn.projects[showroomDe].showroomSlug !== slug;
+            setProject(showroomDe, { showroomSlug: slug });
+            alert(
+              nuevo
+                ? "Showroom guardado. Pulsa “Publicar Cambios” para que aparezca el botón “Ver showroom 3D” en tu página."
+                : "Showroom guardado. Los cambios ya se ven en la web."
+            );
+          }}
+          onEliminado={() => { setProject(showroomDe, { showroomSlug: undefined }); setShowroomDe(null); alert("Showroom eliminado. Pulsa “Publicar Cambios” para quitar el botón de la página."); }}
+          onCerrar={() => setShowroomDe(null)}
+        />
+      )}
     </section>
   );
 }
