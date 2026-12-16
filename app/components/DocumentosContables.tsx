@@ -27,10 +27,44 @@ import {
   AlertTriangle,
   Check,
   RotateCcw,
+  CalendarDays,
+  Pencil,
+  Download,
+  ChevronDown,
 } from "lucide-react";
 
+/** Día fijo de cada mes para entregar las facturas al contador */
+export interface ConfigContabilidad { diaEntrega: number | null; diasAviso: number }
+const CONFIG_LOCAL = "tp-config-contabilidad";
+
+function parseFechaDoc(fecha?: string): Date | null {
+  if (!fecha) return null;
+  const parts = fecha.includes("-") ? fecha.split("-") : fecha.split("/");
+  let d: Date;
+  if (parts.length === 3) {
+    d = parts[0].length === 4
+      ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+      : new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+  } else d = new Date(fecha);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Primera fecha con el día de entrega (ej. todos los 20) a partir de "desde". Meses cortos: último día. */
+function proximaEntrega(desde: Date, dia: number): Date {
+  const d = new Date(desde.getFullYear(), desde.getMonth(), 1);
+  for (let i = 0; i < 3; i++) {
+    const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const cand = new Date(d.getFullYear(), d.getMonth(), Math.min(dia, ultimo));
+    if (cand >= new Date(desde.getFullYear(), desde.getMonth(), desde.getDate())) return cand;
+    d.setMonth(d.getMonth() + 1);
+  }
+  return d;
+}
+
 // Calcula la fecha límite de entrega al contador (25 días por defecto)
-function getFechaEntregaContador(doc: DocumentoContable): {
+function getFechaEntregaContador(doc: DocumentoContable, cfg?: ConfigContabilidad | null): {
   fechaLimite: string;
   diasRestantes: number;
   esEntregado: boolean;
@@ -41,7 +75,10 @@ function getFechaEntregaContador(doc: DocumentoContable): {
   // Buscar si tiene fecha guardada en el concepto [ENTREGA_CONTADOR: YYYY-MM-DD]
   let fechaLimite = "";
   const match = (doc.concepto || "").match(/\[ENTREGA_CONTADOR:\s*([0-9-]+)\]/);
-  if (match && match[1]) {
+  if (cfg?.diaEntrega) {
+    // día fijo de cada mes: la primera fecha de entrega desde que se emitió la factura
+    fechaLimite = ymd(proximaEntrega(parseFechaDoc(doc.fecha) || new Date(), cfg.diaEntrega));
+  } else if (match && match[1]) {
     fechaLimite = match[1];
   } else if (doc.fecha) {
     try {
@@ -85,7 +122,7 @@ function getFechaEntregaContador(doc: DocumentoContable): {
     estadoAlerta = "vencido";
   } else if (diasRestantes === 0) {
     estadoAlerta = "vence_hoy";
-  } else if (diasRestantes <= 5) {
+  } else if (diasRestantes <= Math.max(cfg?.diasAviso ?? 5, 1)) {
     estadoAlerta = "proximo";
   } else {
     estadoAlerta = "al_dia";
@@ -132,6 +169,15 @@ export default function DocumentosContables() {
 
   // Notificaciones Web / Celular
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>("default");
+  // Día de entrega al contador (todos los X de cada mes)
+  const [cfg, setCfg] = useState<ConfigContabilidad>({ diaEntrega: null, diasAviso: 3 });
+  const [cfgBorrador, setCfgBorrador] = useState<ConfigContabilidad>({ diaEntrega: null, diasAviso: 3 });
+  const [showCalendario, setShowCalendario] = useState(false);
+  const [guardandoCfg, setGuardandoCfg] = useState(false);
+  // Edición de un comprobante ya guardado
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [descargandoId, setDescargandoId] = useState<string | null>(null);
+  const [detalleAbierto, setDetalleAbierto] = useState<string | null>(null);
 
   // Modal IA Estados
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -208,21 +254,86 @@ export default function DocumentosContables() {
     loadDocs();
   }, []);
 
-  // Solicitar permiso de notificaciones push en el celular o navegador
+  // Cargar el día de entrega guardado (base de datos; respaldo en este equipo)
+  useEffect(() => {
+    let vivo = true;
+    const local = (() => { try { return JSON.parse(localStorage.getItem(CONFIG_LOCAL) || "null"); } catch { return null; } })();
+    Promise.resolve().then(() => { if (vivo && local) { setCfg(local); setCfgBorrador(local); } });
+    fetch("/api/config-contabilidad")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!vivo || !d) return;
+        setCfg(d); setCfgBorrador(d);
+        localStorage.setItem(CONFIG_LOCAL, JSON.stringify(d));
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+
+  const guardarCfg = async (nuevo: ConfigContabilidad) => {
+    setGuardandoCfg(true);
+    try {
+      const r = await fetch("/api/config-contabilidad", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nuevo),
+      });
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      setCfg(d); setCfgBorrador(d);
+      localStorage.setItem(CONFIG_LOCAL, JSON.stringify(d));
+      localStorage.removeItem("tp-alerta-contador-dia");
+      setShowCalendario(false);
+    } catch {
+      alert("No se pudo guardar el día de entrega. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setGuardandoCfg(false);
+    }
+  };
+
+  // Muestra una notificación (en Android hace falta el service worker; en PC sirve la directa)
+  const mostrarNotificacion = async (titulo: string, cuerpo: string) => {
+    const opciones: NotificationOptions = { body: cuerpo, icon: "/icon-192.png", badge: "/icon-192.png", tag: "alerta-contador", data: { url: "/sistema" } };
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = (await navigator.serviceWorker.getRegistration("/")) || (await navigator.serviceWorker.register("/sw-alertas.js"));
+        await navigator.serviceWorker.ready;
+        await reg.showNotification(titulo, opciones);
+        return;
+      }
+    } catch (e) {
+      console.warn("Notificación con service worker no disponible:", e);
+    }
+    try { new Notification(titulo, opciones); } catch (e) { console.warn("No se pudo mostrar la notificación:", e); }
+  };
+
+  const textoProximaEntrega = (c: ConfigContabilidad) => {
+    if (!c.diaEntrega) return "";
+    const f = proximaEntrega(new Date(), c.diaEntrega);
+    const t = f.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  };
+
+  // Campanita: activa las alertas en este celular o computadora
   const requestNotificationAccess = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
-      alert("Tu dispositivo o navegador no soporta notificaciones push.");
+      alert("Este navegador no permite alertas. En iPhone: abre la web en Safari, toca Compartir → \"Agregar a inicio\" y activa la campanita desde la app instalada.");
       return;
     }
-
+    if (Notification.permission === "denied") {
+      alert("Las alertas están bloqueadas en este navegador. Actívalas en la configuración del sitio (candado junto a la dirección → Notificaciones → Permitir) y vuelve a tocar la campanita.");
+      return;
+    }
     try {
-      const perm = await Notification.requestPermission();
+      const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
       setNotificationPermission(perm);
       if (perm === "granted") {
-        new Notification("✅ Notificaciones activadas", {
-          body: "Recibirás alertas de facturas por entregar al contador (plazo de 25 días).",
-          icon: "/apple-touch-icon.png",
-        });
+        await mostrarNotificacion(
+          "🔔 Alertas activadas",
+          cfg.diaEntrega
+            ? `Te avisaré ${cfg.diasAviso ? `${cfg.diasAviso} día(s) antes de` : "el día de"} cada entrega al contador (todos los ${cfg.diaEntrega} de cada mes).`
+            : "Te avisaré de las facturas por entregar al contador. Elige el día de entrega con el botón del calendario."
+        );
         confetti({ particleCount: 30, spread: 50 });
       }
     } catch (e) {
@@ -230,26 +341,77 @@ export default function DocumentosContables() {
     }
   };
 
-  // Disparar notificación automática al cargar si hay alertas urgentes
+  // Aviso automático (una vez al día) cuando se acerca el día de entrega y hay facturas pendientes
   useEffect(() => {
-    if (notificationPermission === "granted" && docs.length > 0) {
-      const urgentes = docs.filter((d) => {
-        const info = getFechaEntregaContador(d);
-        return !info.esEntregado && (info.estadoAlerta === "vencido" || info.estadoAlerta === "vence_hoy" || info.estadoAlerta === "proximo");
-      });
-
-      if (urgentes.length > 0) {
-        try {
-          new Notification("⚠️ Alerta Contable (Plazo 25 días)", {
-            body: `Tienes ${urgentes.length} factura(s) pendiente(s) de entrega al contador.`,
-            icon: "/apple-touch-icon.png",
-          });
-        } catch (e) {
-          console.warn("No se pudo mostrar la notificación:", e);
-        }
-      }
+    if (notificationPermission !== "granted" || docs.length === 0) return;
+    const pendientes = docs.filter((d) => d.estado !== "Entregado al Contador");
+    if (!pendientes.length) return;
+    const hoy = ymd(new Date());
+    if (localStorage.getItem("tp-alerta-contador-dia") === hoy) return;
+    let titulo = "", cuerpo = "";
+    if (cfg.diaEntrega) {
+      const f = proximaEntrega(new Date(), cfg.diaEntrega);
+      const dias = Math.round((f.getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
+      const vencidas = pendientes.filter((d) => getFechaEntregaContador(d, cfg).estadoAlerta === "vencido").length;
+      if (dias > cfg.diasAviso && !vencidas) return;
+      titulo = dias === 0 ? "📋 Hoy toca entregar facturas al contador" : vencidas && dias > cfg.diasAviso ? "⚠️ Facturas atrasadas para el contador" : `📋 Entrega al contador en ${dias} día(s)`;
+      cuerpo = `Tienes ${pendientes.length} comprobante(s) pendiente(s)${vencidas ? `, ${vencidas} de una entrega pasada` : ""}.`;
+    } else {
+      const urgentes = pendientes.filter((d) => ["vencido", "vence_hoy", "proximo"].includes(getFechaEntregaContador(d, cfg).estadoAlerta));
+      if (!urgentes.length) return;
+      titulo = "⚠️ Facturas por entregar al contador";
+      cuerpo = `Tienes ${urgentes.length} factura(s) por entregar pronto.`;
     }
-  }, [docs, notificationPermission]);
+    localStorage.setItem("tp-alerta-contador-dia", hoy);
+    mostrarNotificacion(titulo, cuerpo);
+  }, [docs, notificationPermission, cfg]);
+
+  // Descargar el archivo del comprobante
+  const descargarDocumento = async (doc: DocumentoContable) => {
+    if (!doc.urlArchivo) return;
+    setDescargandoId(doc.id);
+    try {
+      const res = await fetch(doc.urlArchivo);
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      const tipo = blob.type || "";
+      const ext = tipo.includes("pdf") ? ".pdf" : tipo.includes("png") ? ".png" : tipo.includes("webp") ? ".webp" : tipo.includes("jp") ? ".jpg" : (doc.urlArchivo.match(/\.(pdf|png|jpe?g|webp)(\?|$)/i)?.[0].replace("?", "") || ".pdf");
+      const nro = leerFactura(doc.concepto).nro;
+      const nombre = `${doc.tipoDocumento || "Comprobante"}_${nro || ""}_${(doc.emisor || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30)}`.replace(/_+/g, "_") + ext;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = nombre;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch {
+      window.open(doc.urlArchivo, "_blank", "noopener");
+    } finally {
+      setDescargandoId(null);
+    }
+  };
+
+  // Abrir un comprobante guardado para corregir sus datos
+  const abrirEdicion = (doc: DocumentoContable) => {
+    const t = leerFactura(doc.concepto);
+    const f = parseFechaDoc(doc.fecha);
+    setFormData({
+      tipoDocumento: doc.tipoDocumento || "Factura",
+      numeroDocumento: t.nro || "",
+      emisor: doc.emisor || "",
+      ruc: doc.ruc || "",
+      fecha: f ? ymd(f) : (doc.fecha || ""),
+      fechaAlerta: t.entrega || "",
+      monto: doc.monto != null ? String(doc.monto) : "",
+      concepto: t.texto || "",
+      urlArchivo: doc.urlArchivo || "",
+      estado: doc.estado || "Pendiente Contador",
+      moneda: t.moneda,
+      subtotal: t.subtotal ?? null,
+      igv: t.igv ?? null,
+    });
+    setEditingId(doc.id || null);
+    setIsManualModalOpen(true);
+  };
 
   const handleDelete = async (id: string) => {
     if (!confirm("¿Estás seguro que deseas eliminar este documento contable?")) return;
@@ -355,7 +517,46 @@ export default function DocumentosContables() {
         subtotal: datos.subtotal ?? null,
         igv: datos.igv ?? null,
       });
-      setAiAvisos(Array.isArray(datos.avisos) ? datos.avisos : []);
+      const avisosIA: string[] = Array.isArray(datos.avisos) ? datos.avisos : [];
+
+      // Guardar automáticamente la factura con su archivo (luego se puede corregir y guardar cambios)
+      const nroIA = String(datos.numeroDocumento || "").toUpperCase().replace(/\s+/g, "");
+      const rucIA = String(datos.ruc || "").replace(/\D/g, "");
+      const repetida = nroIA && rucIA && docs.find((d) => (d.ruc || "") === rucIA && (leerFactura(d.concepto).nro || "") === nroIA);
+      if (repetida) {
+        avisosIA.unshift(`Este comprobante (${nroIA}) ya estaba registrado: no se guardó otra vez. Si quieres duplicarlo, pulsa Guardar.`);
+      } else if (datos.emisor && Number(datos.monto) > 0) {
+        try {
+          const payloadIA: DocumentoContable = {
+            id: `DOC-CONT-${Date.now()}`,
+            tipoDocumento: datos.tipoDocumento || "Factura",
+            fecha: datos.fecha || ymd(new Date()),
+            monto: Number(datos.monto) || 0,
+            emisor: String(datos.emisor).trim(),
+            ruc: rucIA,
+            concepto: armarConcepto(datos.concepto || "", {
+              nro: nroIA || undefined, moneda: datos.moneda, subtotal: datos.subtotal ?? undefined, igv: datos.igv ?? undefined,
+              entrega: fechaAlertaCalc || undefined,
+            }),
+            urlArchivo: urlArchivo || "",
+            estado: "Pendiente Contador",
+          };
+          const rs = await fetch("/api/documentos-contables", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadIA) });
+          if (rs.ok) {
+            const guardado = await rs.json();
+            setDocs((prev) => [guardado, ...prev]);
+            setEditingId(guardado.id || payloadIA.id);
+            avisosIA.unshift("✓ Factura guardada automáticamente con su archivo. Revisa los datos: si algo salió mal, corrígelo y pulsa “Guardar cambios”.");
+          } else {
+            avisosIA.unshift("No se pudo guardar automáticamente: revisa los datos y pulsa Guardar.");
+          }
+        } catch {
+          avisosIA.unshift("No se pudo guardar automáticamente: revisa los datos y pulsa Guardar.");
+        }
+      } else {
+        avisosIA.unshift("Faltan datos (emisor o monto): complétalos y pulsa Guardar.");
+      }
+      setAiAvisos(avisosIA);
 
       setIsFormReady(true);
       confetti({ particleCount: 40, spread: 60, origin: { y: 0.6 } });
@@ -394,7 +595,7 @@ export default function DocumentosContables() {
     const nro = (formData.numeroDocumento || "").toUpperCase().replace(/\s+/g, "");
     const ruc = formData.ruc.replace(/\D/g, "");
     if (nro && ruc) {
-      const repetido = docs.find((d) => (d.ruc || "") === ruc && (leerFactura(d.concepto).nro || "") === nro);
+      const repetido = docs.find((d) => d.id !== editingId && (d.ruc || "") === ruc && (leerFactura(d.concepto).nro || "") === nro);
       if (repetido && !confirm(`Este comprobante (${nro} de RUC ${ruc}) ya está registrado. ¿Guardarlo de todas formas?`)) return;
     }
 
@@ -419,6 +620,28 @@ export default function DocumentosContables() {
         urlArchivo: formData.urlArchivo,
         estado: formData.estado || "Pendiente Contador",
       };
+
+      if (editingId) {
+        // corregir un comprobante ya guardado (se conserva su archivo y su código)
+        const { id: _nuevoId, ...cambios } = payload;
+        const resE = await fetch("/api/documentos-contables", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingId, ...cambios }),
+        });
+        if (!resE.ok) {
+          const err = await resE.json().catch(() => ({}));
+          alert(err.error || "No se pudieron guardar los cambios.");
+          return;
+        }
+        const actualizado = await resE.json();
+        setDocs((prev) => prev.map((d) => (d.id === editingId ? { ...d, ...actualizado } : d)));
+        setIsManualModalOpen(false);
+        setIsAiModalOpen(false);
+        setIsFormReady(false);
+        setEditingId(null);
+        return;
+      }
 
       const res = await fetch("/api/documentos-contables", {
         method: "POST",
@@ -473,6 +696,7 @@ export default function DocumentosContables() {
       });
 
       if (patchRes.ok) {
+        archivosCache.current.delete(replacingDocId);
         setDocs((prev) =>
           prev.map((d) => (d.id === replacingDocId ? { ...d, urlArchivo: upJson.url } : d))
         );
@@ -487,75 +711,72 @@ export default function DocumentosContables() {
     }
   };
 
-  // Compartir factura (archivo + nombre y descripción) directamente a WhatsApp
-  const compartirDocumentoWhatsApp = async (doc: DocumentoContable) => {
-    const emisorTexto = doc.emisor ? `${doc.tipoDocumento} - ${doc.emisor}` : (doc.tipoDocumento || "Comprobante");
-    const descripcionFactura = `${emisorTexto}: ${cleanConcepto(doc.concepto)}`;
+  // Compartir el ARCHIVO de la factura (PDF o imagen) por WhatsApp u otra app.
+  // El celular solo permite compartir justo después de un toque: si el archivo tarda en
+  // bajar, se muestra un botón "Compartir archivo" para tocarlo cuando ya está listo.
+  const archivosCache = useRef<Map<string, File>>(new Map());
+  const [archivoListo, setArchivoListo] = useState<{ doc: DocumentoContable; file: File } | null>(null);
 
-    // Si no tiene archivo o es link temporal expirado de Telegram
+  const obtenerArchivo = async (doc: DocumentoContable): Promise<File> => {
+    const cache = archivosCache.current.get(doc.id);
+    if (cache) return cache;
+    const res = await fetch(doc.urlArchivo!);
+    if (!res.ok) throw new Error("No se pudo obtener el archivo");
+    const blob = await res.blob();
+    const urlLower = (doc.urlArchivo || "").toLowerCase();
+    let mime = blob.type || "";
+    let ext = ".pdf";
+    if (mime.includes("jp") || /\.jpe?g(\?|$)/.test(urlLower)) { ext = ".jpg"; mime = "image/jpeg"; }
+    else if (mime.includes("png") || /\.png(\?|$)/.test(urlLower)) { ext = ".png"; mime = "image/png"; }
+    else if (mime.includes("webp") || /\.webp(\?|$)/.test(urlLower)) { ext = ".webp"; mime = "image/webp"; }
+    else { ext = ".pdf"; mime = "application/pdf"; }
+    const nro = leerFactura(doc.concepto).nro;
+    const base = `${doc.tipoDocumento || "Comprobante"}_${nro || ""}_${(doc.emisor || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30)}`.replace(/_+/g, "_").replace(/_$/, "");
+    const file = new File([blob], base + ext, { type: mime });
+    archivosCache.current.set(doc.id, file);
+    return file;
+  };
+
+  // Empieza a bajar el archivo apenas el dedo o el mouse se acerca al botón
+  const precargarArchivo = (doc: DocumentoContable) => {
+    if (doc.urlArchivo && !doc.urlArchivo.includes("api.telegram.org") && !archivosCache.current.has(doc.id)) {
+      obtenerArchivo(doc).catch(() => {});
+    }
+  };
+
+  const puedeCompartirArchivos = (file: File) =>
+    typeof navigator !== "undefined" && typeof navigator.share === "function" && !!(navigator as any).canShare && (navigator as any).canShare({ files: [file] });
+
+  const compartirArchivo = async (file: File) => {
+    // solo el archivo: si se agrega texto, WhatsApp en iPhone envía el texto y omite el archivo
+    await navigator.share({ files: [file] });
+  };
+
+  const compartirDocumentoWhatsApp = async (doc: DocumentoContable) => {
     if (!doc.urlArchivo || doc.urlArchivo.includes("api.telegram.org")) {
-      window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(descripcionFactura)}`, "_blank");
+      alert("Este comprobante no tiene su archivo guardado. Usa “Adjuntar archivo” para subir el PDF o la foto y luego podrás compartirlo.");
       return;
     }
-
     setSharingDocId(doc.id);
-
+    let file: File;
     try {
-      // Descargamos el archivo como blob para enviarlo nativamente
-      const res = await fetch(doc.urlArchivo);
-      if (!res.ok) throw new Error("No se pudo obtener el archivo");
-      const blob = await res.blob();
-
-      // Detectar tipo MIME y extensión adecuada
-      let mimeType = blob.type || "application/pdf";
-      let ext = ".pdf";
-      const urlLower = doc.urlArchivo.toLowerCase();
-
-      if (mimeType.includes("jpeg") || mimeType.includes("jpg") || urlLower.includes(".jpg") || urlLower.includes(".jpeg")) {
-        ext = ".jpg";
-        mimeType = "image/jpeg";
-      } else if (mimeType.includes("png") || urlLower.includes(".png")) {
-        ext = ".png";
-        mimeType = "image/png";
-      } else if (mimeType.includes("webp") || urlLower.includes(".webp")) {
-        ext = ".webp";
-        mimeType = "image/webp";
-      } else if (mimeType.includes("pdf") || urlLower.includes(".pdf")) {
-        ext = ".pdf";
-        mimeType = "application/pdf";
-      }
-
-      const safeName = (doc.emisor || "Factura").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30);
-      const fileName = `${doc.tipoDocumento || "Comprobante"}_${safeName}${ext}`;
-      const file = new File([blob], fileName, { type: mimeType });
-
-      // Si el navegador soporta compartir archivos nativos (iOS Safari / Android Chrome / PWA)
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function" &&
-        (navigator as any).canShare &&
-        (navigator as any).canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: fileName,
-          text: descripcionFactura,
-        });
-        return;
-      }
-    } catch (err: any) {
-      if (err?.name === "AbortError") {
-        // El usuario canceló la acción de compartir voluntariamente
-        return;
-      }
-      console.warn("No se pudo compartir el archivo directamente:", err);
-    } finally {
+      file = await obtenerArchivo(doc);
+    } catch {
       setSharingDocId(null);
+      alert("No se pudo descargar el archivo de la factura. Revisa tu conexión e inténtalo de nuevo.");
+      return;
     }
-
-    // Fallback para navegadores de escritorio sin Web Share de archivos:
-    const fallbackText = `${descripcionFactura}\n${doc.urlArchivo}`;
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(fallbackText)}`, "_blank");
+    setSharingDocId(null);
+    if (!puedeCompartirArchivos(file)) {
+      setArchivoListo({ doc, file }); // computadora sin "compartir": se ofrece descargarlo
+      return;
+    }
+    try {
+      await compartirArchivo(file);
+    } catch (err: any) {
+      if (err?.name === "AbortError") return; // canceló
+      setArchivoListo({ doc, file }); // el permiso del toque venció: pedir un toque más
+    }
   };
 
   // Filtrado y estadísticas
@@ -576,13 +797,13 @@ export default function DocumentosContables() {
       }
 
       if (onlyPendingAlerts) {
-        const info = getFechaEntregaContador(d);
+        const info = getFechaEntregaContador(d, cfg);
         if (info.esEntregado) return false;
       }
 
       return true;
     });
-  }, [docs, search, filterType, onlyPendingAlerts]);
+  }, [docs, search, filterType, onlyPendingAlerts, cfg]);
 
   const totalMonto = useMemo(() => {
     return docs.reduce((acc, curr) => acc + (Number(curr.monto) || 0), 0);
@@ -595,7 +816,7 @@ export default function DocumentosContables() {
     let entregados = 0;
 
     docs.forEach((d) => {
-      const info = getFechaEntregaContador(d);
+      const info = getFechaEntregaContador(d, cfg);
       if (info.esEntregado) {
         entregados++;
       } else {
@@ -607,7 +828,7 @@ export default function DocumentosContables() {
     });
 
     return { pendientes, urgentes, entregados };
-  }, [docs]);
+  }, [docs, cfg]);
 
   return (
     <div className="w-full max-w-7xl mx-auto px-2 sm:px-4 py-4 sm:py-8 space-y-6 animate-in fade-in duration-300">
@@ -619,60 +840,6 @@ export default function DocumentosContables() {
         className="hidden"
         onChange={handleReplaceFile}
       />
-
-      {/* Banner de Alerta al Celular / Contador (Plazo 25 días) */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-slate-900 to-slate-900 border border-amber-500/30 backdrop-blur-xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="p-3 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
-            <Clock className="w-6 h-6 animate-pulse" />
-          </div>
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
-                Alerta de Entrega al Contador
-              </span>
-              <span className="text-xs text-slate-400 font-semibold">• Plazo legal: 25 días</span>
-            </div>
-            <p className="text-sm font-bold text-white">
-              {alertasResumen.pendientes === 0
-                ? "¡Excelente! Todas las facturas han sido entregadas al contador."
-                : `${alertasResumen.pendientes} factura(s) pendiente(s) de entrega (${alertasResumen.urgentes} en plazo urgente).`}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
-          {/* Botón Activar Notificaciones */}
-          <button
-            onClick={requestNotificationAccess}
-            className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-2xl text-xs font-bold transition-all border ${
-              notificationPermission === "granted"
-                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                : "bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20"
-            }`}
-            title="Activar alertas push en tu iPhone o Android"
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>
-              {notificationPermission === "granted"
-                ? "Alertas en Celular Activas"
-                : "Activar Alertas en el Celular"}
-            </span>
-          </button>
-
-          {/* Filtro rápido: Solo pendientes */}
-          <button
-            onClick={() => setOnlyPendingAlerts(!onlyPendingAlerts)}
-            className={`px-3 py-2 rounded-2xl text-xs font-bold transition-all border ${
-              onlyPendingAlerts
-                ? "bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/20"
-                : "bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 border-white/10"
-            }`}
-          >
-            {onlyPendingAlerts ? "Mostrando Solo Pendientes" : "Filtrar Pendientes"}
-          </button>
-        </div>
-      </div>
 
       {/* Barra de Estadísticas / KPI */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -724,12 +891,41 @@ export default function DocumentosContables() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Campanita: activar alertas en este celular o computadora */}
+          <button
+            type="button"
+            onClick={requestNotificationAccess}
+            className={`relative flex size-11 shrink-0 items-center justify-center rounded-2xl border transition-colors ${
+              notificationPermission === "granted"
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                : "bg-white/[0.06] text-slate-300 border-white/10 hover:bg-white/[0.12] hover:text-white"
+            }`}
+            title={notificationPermission === "granted" ? "Alertas activas en este equipo (toca para probar)" : "Activar alertas en este celular o computadora"}
+            aria-label={notificationPermission === "granted" ? "Alertas activas" : "Activar alertas"}
+          >
+            <Bell className="w-5 h-5" />
+            <span className={`absolute right-2 top-2 size-2 rounded-full ${notificationPermission === "granted" ? "bg-emerald-400" : alertasResumen.urgentes ? "bg-amber-400 animate-pulse" : "bg-slate-600"}`} />
+          </button>
+
+          {/* Calendario: día de entrega al contador */}
+          <button
+            type="button"
+            onClick={() => { setCfgBorrador(cfg); setShowCalendario(true); }}
+            className="flex h-11 shrink-0 items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 text-slate-300 transition-colors hover:bg-white/[0.12] hover:text-white"
+            title="Día de entrega de facturas al contador"
+            aria-label="Elegir el día de entrega al contador"
+          >
+            <CalendarDays className="w-5 h-5" />
+            <span className="text-xs font-bold">{cfg.diaEntrega ? `Día ${cfg.diaEntrega}` : "Entrega"}</span>
+          </button>
+
           {/* Botón Principal: Subir con IA */}
           <button
             onClick={() => {
               setIsFormReady(false);
               setAiError(null);
               setAiAvisos([]);
+              setEditingId(null);
               setIsAiModalOpen(true);
             }}
             className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-white font-bold text-xs sm:text-sm px-4 sm:px-5 py-2.5 rounded-2xl shadow-lg shadow-emerald-500/25 transition-all"
@@ -756,6 +952,7 @@ export default function DocumentosContables() {
                 urlArchivo: "",
                 estado: "Pendiente Contador",
               });
+              setEditingId(null);
               setIsManualModalOpen(true);
             }}
             className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] text-slate-300 hover:text-white border border-white/10 text-xs sm:text-sm font-semibold transition-all"
@@ -769,7 +966,7 @@ export default function DocumentosContables() {
       {/* Filtros rápidos y Barra de Búsqueda */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Pestañas de Filtro */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: "todos", label: "Todos" },
             { id: "factura", label: "Facturas" },
@@ -788,6 +985,14 @@ export default function DocumentosContables() {
               {tab.label}
             </button>
           ))}
+          <button
+            onClick={() => setOnlyPendingAlerts(!onlyPendingAlerts)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 border ${
+              onlyPendingAlerts ? "bg-amber-500/20 text-amber-200 border-amber-500/40" : "bg-slate-900/60 text-slate-400 hover:text-white border-slate-800"
+            }`}
+          >
+            Pendientes · {alertasResumen.pendientes}
+          </button>
         </div>
 
         {/* Input de Búsqueda */}
@@ -812,7 +1017,7 @@ export default function DocumentosContables() {
       </div>
 
       {/* Vista de Tarjetas para Móviles (iOS / Teléfonos) */}
-      <div className="block lg:hidden space-y-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:hidden">
         {loading ? (
           <div className="p-8 text-center text-slate-500 bg-slate-900/50 rounded-3xl border border-slate-800">
             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-400" />
@@ -825,7 +1030,7 @@ export default function DocumentosContables() {
           </div>
         ) : (
           filtered.map((doc) => {
-            const alerta = getFechaEntregaContador(doc);
+            const alerta = getFechaEntregaContador(doc, cfg);
             const isTelegramUrl = (doc.urlArchivo || "").includes("api.telegram.org");
 
             return (
@@ -833,8 +1038,8 @@ export default function DocumentosContables() {
                 key={doc.id}
                 className="p-4 rounded-2xl bg-slate-900 border border-slate-800/80 shadow-md space-y-3"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                     <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                       {doc.tipoDocumento}{leerFactura(doc.concepto).nro ? ` · ${leerFactura(doc.concepto).nro}` : ""}
                     </span>
@@ -858,13 +1063,13 @@ export default function DocumentosContables() {
                     )}
                   </div>
 
-                  <span className="text-base font-black text-emerald-400">
+                  <span className="shrink-0 text-base font-black text-emerald-400">
                     {simboloMoneda(leerFactura(doc.concepto).moneda)} {Number(doc.monto).toFixed(2)}
                   </span>
                 </div>
 
                 <div>
-                  <div className="font-bold text-white text-sm">{doc.emisor}</div>
+                  <div className="font-bold text-white text-sm break-words">{doc.emisor}</div>
                   <div className="text-xs text-slate-400 font-mono mt-0.5">
                     RUC: {doc.ruc || "N/A"} {doc.fecha ? `• Emitido: ${doc.fecha}` : ""}
                   </div>
@@ -873,7 +1078,7 @@ export default function DocumentosContables() {
                 {/* Detalle de Productos / Compra */}
                 <div className="text-xs text-slate-300 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60 space-y-1">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Detalle / Productos:</div>
-                  <div className="leading-relaxed">{cleanConcepto(doc.concepto)}</div>
+                  <div className="leading-relaxed break-words whitespace-pre-wrap">{cleanConcepto(doc.concepto)}</div>
                 </div>
 
                 {/* Botones de Acción Móvil */}
@@ -890,7 +1095,7 @@ export default function DocumentosContables() {
                         <Eye className="w-3.5 h-3.5" />
                         Ver Factura
                       </a>
-                    ) : isTelegramUrl ? (
+                    ) : (
                       <button
                         onClick={() => {
                           setReplacingDocId(doc.id);
@@ -902,16 +1107,17 @@ export default function DocumentosContables() {
                         <UploadCloud className="w-3.5 h-3.5" />
                         Adjuntar Archivo
                       </button>
-                    ) : (
-                      <span className="text-[11px] text-slate-500">Sin archivo</span>
                     )}
 
-                    {/* Botón WhatsApp al Contador */}
+                    {/* Compartir el archivo (WhatsApp u otra app) */}
                     <button
                       onClick={() => compartirDocumentoWhatsApp(doc)}
+                      onTouchStart={() => precargarArchivo(doc)}
+                      onMouseEnter={() => precargarArchivo(doc)}
                       disabled={sharingDocId === doc.id}
-                      className="p-1.5 text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 rounded-xl border border-emerald-500/20 disabled:opacity-50 transition-all"
-                      title="Enviar archivo y descripción por WhatsApp"
+                      className="flex size-9 items-center justify-center text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 rounded-xl border border-emerald-500/20 disabled:opacity-50 transition-all"
+                      title="Compartir el archivo (WhatsApp, correo…)"
+                      aria-label="Compartir archivo"
                     >
                       {sharingDocId === doc.id ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -922,6 +1128,26 @@ export default function DocumentosContables() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    {/* Editar y descargar */}
+                    <button
+                      onClick={() => abrirEdicion(doc)}
+                      className="flex size-9 items-center justify-center text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 rounded-xl border border-sky-500/20"
+                      title="Editar datos"
+                      aria-label="Editar"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    {doc.urlArchivo && !isTelegramUrl && (
+                      <button
+                        onClick={() => descargarDocumento(doc)}
+                        disabled={descargandoId === doc.id}
+                        className="flex size-9 items-center justify-center text-slate-300 bg-slate-800/60 hover:bg-slate-700 rounded-xl disabled:opacity-50"
+                        title="Descargar archivo"
+                        aria-label="Descargar"
+                      >
+                        {descargandoId === doc.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                     {/* Botón Marcar Entregado */}
                     <button
                       onClick={() => toggleEntregadoContador(doc)}
@@ -937,8 +1163,9 @@ export default function DocumentosContables() {
                     {/* Botón Eliminar */}
                     <button
                       onClick={() => doc.id && handleDelete(doc.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-400 bg-slate-800/60 rounded-xl"
+                      className="flex size-9 items-center justify-center text-slate-400 hover:text-rose-400 bg-slate-800/60 rounded-xl"
                       title="Eliminar"
+                      aria-label="Eliminar"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -950,160 +1177,155 @@ export default function DocumentosContables() {
         )}
       </div>
 
-      {/* Vista de Tabla para Escritorio / Tablets */}
-      <div className="hidden lg:block bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+      {/* Vista de Tabla para Escritorio (pantallas grandes) */}
+      <div className="hidden xl:block bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-300">
-            <thead className="text-xs text-slate-400 uppercase bg-slate-950/70 border-b border-slate-800">
+          <table className="w-full table-fixed text-left text-sm text-slate-300">
+            <colgroup>
+              <col className="w-[150px]" />
+              <col className="w-[190px]" />
+              <col />
+              <col className="w-[120px]" />
+              <col className="w-[130px]" />
+              <col className="w-[232px]" />
+            </colgroup>
+            <thead className="text-[11px] text-slate-400 uppercase bg-slate-950/70 border-b border-slate-800">
               <tr>
-                <th className="px-5 py-4 font-bold">Documento</th>
-                <th className="px-5 py-4 font-bold">Emisión</th>
-                <th className="px-5 py-4 font-bold">Emisor / RUC</th>
-                <th className="px-5 py-4 font-bold">Productos / Detalle</th>
-                <th className="px-5 py-4 font-bold">Monto</th>
-                <th className="px-5 py-4 font-bold">Entrega Contador (25d)</th>
-                <th className="px-5 py-4 font-bold">Archivo</th>
-                <th className="px-5 py-4 font-bold text-right">Acciones</th>
+                <th className="px-4 py-3.5 font-bold">Comprobante</th>
+                <th className="px-4 py-3.5 font-bold">Emisor / RUC</th>
+                <th className="px-4 py-3.5 font-bold">Detalle</th>
+                <th className="px-4 py-3.5 font-bold text-right">Monto</th>
+                <th className="px-4 py-3.5 font-bold">Entrega</th>
+                <th className="px-4 py-3.5 font-bold text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-400" />
                     Cargando documentos contables...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
                     <FileText className="w-8 h-8 mx-auto mb-2 text-slate-600" />
                     No se encontraron documentos contables.
                   </td>
                 </tr>
               ) : (
                 filtered.map((doc) => {
-                  const alerta = getFechaEntregaContador(doc);
+                  const alerta = getFechaEntregaContador(doc, cfg);
                   const isTelegramUrl = (doc.urlArchivo || "").includes("api.telegram.org");
+                  const tieneArchivo = !!doc.urlArchivo && !isTelegramUrl;
+                  const nro = leerFactura(doc.concepto).nro;
+                  const abierto = detalleAbierto === doc.id;
+                  const btn = "flex size-9 items-center justify-center rounded-xl transition-colors disabled:opacity-50";
 
                   return (
-                    <tr key={doc.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="px-5 py-4">
-                        <div className="font-bold text-white flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            {doc.tipoDocumento}{leerFactura(doc.concepto).nro ? ` · ${leerFactura(doc.concepto).nro}` : ""}
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-400 font-mono mt-1">
-                          {doc.id?.slice(0, 15)}
-                        </div>
+                    <tr key={doc.id} className="align-top hover:bg-slate-800/40 transition-colors">
+                      <td className="px-4 py-3.5">
+                        <span className="inline-block max-w-full truncate px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" title={`${doc.tipoDocumento}${nro ? ` · ${nro}` : ""}`}>
+                          {doc.tipoDocumento}
+                        </span>
+                        {nro && <div className="mt-1 truncate font-mono text-xs text-slate-200" title={nro}>{nro}</div>}
+                        <div className="mt-0.5 text-xs text-slate-400">{doc.fecha || "Sin fecha"}</div>
                       </td>
-                      <td className="px-5 py-4 font-medium">{doc.fecha || "N/A"}</td>
-                      <td className="px-5 py-4">
-                        <div className="font-bold text-slate-200">{doc.emisor}</div>
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-slate-200 break-words leading-snug">{doc.emisor}</div>
                         <div className="text-xs text-slate-400 font-mono">RUC: {doc.ruc || "N/A"}</div>
                       </td>
-                      <td className="px-5 py-4 max-w-xs">
-                        <div className="text-xs text-slate-300 line-clamp-2" title={cleanConcepto(doc.concepto)}>
-                          {cleanConcepto(doc.concepto)}
-                        </div>
+                      <td className="px-4 py-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetalleAbierto(abierto ? null : doc.id)}
+                          className="group w-full text-left"
+                          title={abierto ? "Ver menos" : "Ver detalle completo"}
+                        >
+                          <span className={`block text-xs text-slate-300 break-words whitespace-pre-wrap ${abierto ? "" : "line-clamp-3"}`}>
+                            {cleanConcepto(doc.concepto)}
+                          </span>
+                          <span className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-500 group-hover:text-slate-300">
+                            {abierto ? "Ver menos" : "Ver todo"} <ChevronDown className={`w-3 h-3 transition-transform ${abierto ? "rotate-180" : ""}`} />
+                          </span>
+                        </button>
                       </td>
-                      <td className="px-5 py-4">
-                        <span className="font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 whitespace-nowrap">
-                          {simboloMoneda(leerFactura(doc.concepto).moneda)} {Number(doc.monto).toFixed(2)}
+                      <td className="px-4 py-3.5 text-right">
+                        <span className="font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+                          {simboloMoneda(leerFactura(doc.concepto).moneda)} {Number(doc.monto).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </td>
-
-                      {/* Estado y Alerta de Entrega al Contador */}
-                      <td className="px-5 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3.5">
                         {alerta.esEntregado ? (
-                          <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 bg-emerald-500/15 px-2.5 py-1 rounded-lg border border-emerald-500/30">
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            Entregado
-                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 bg-emerald-500/15 px-2 py-1 rounded-lg border border-emerald-500/30">
+                            <Check className="w-3.5 h-3.5" /> Entregado
+                          </span>
                         ) : alerta.estadoAlerta === "vencido" ? (
-                          <div className="inline-flex items-center gap-1 text-xs font-bold text-rose-300 bg-rose-500/20 px-2.5 py-1 rounded-lg border border-rose-500/30 animate-pulse">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-                            Vencido ({Math.abs(alerta.diasRestantes)}d)
-                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-300 bg-rose-500/20 px-2 py-1 rounded-lg border border-rose-500/30">
+                            <AlertTriangle className="w-3.5 h-3.5" /> Vencido
+                          </span>
                         ) : alerta.estadoAlerta === "vence_hoy" ? (
-                          <div className="inline-flex items-center gap-1 text-xs font-black text-rose-200 bg-rose-500/30 px-2.5 py-1 rounded-lg border border-rose-500/40">
-                            ¡Vence HOY!
-                          </div>
+                          <span className="inline-flex text-xs font-black text-rose-200 bg-rose-500/30 px-2 py-1 rounded-lg border border-rose-500/40">¡Hoy!</span>
                         ) : (
-                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 bg-amber-500/15 px-2.5 py-1 rounded-lg border border-amber-500/25">
-                            <Clock className="w-3 h-3" />
-                            Faltan {alerta.diasRestantes} días
-                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 bg-amber-500/15 px-2 py-1 rounded-lg border border-amber-500/25">
+                            <Clock className="w-3 h-3" /> {alerta.diasRestantes} días
+                          </span>
                         )}
+                        <div className="mt-1 text-[11px] text-slate-500">{alerta.fechaLimite}</div>
                       </td>
-
-                      {/* Archivo Adjunto */}
-                      <td className="px-5 py-4 whitespace-nowrap">
-                        {doc.urlArchivo && !isTelegramUrl ? (
-                          <a
-                            href={doc.urlArchivo}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs bg-slate-800 hover:bg-emerald-600 px-3 py-1 rounded-lg text-slate-300 hover:text-white transition-colors border border-slate-700"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            Ver Factura
-                          </a>
-                        ) : isTelegramUrl ? (
-                          <button
-                            onClick={() => {
-                              setReplacingDocId(doc.id);
-                              replaceFileInputRef.current?.click();
-                            }}
-                            className="inline-flex items-center gap-1 text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg border border-amber-500/25"
-                            title="El enlace temporal de Telegram expiró. Presiona para subir el archivo directamente a Supabase."
-                          >
-                            <UploadCloud className="w-3.5 h-3.5" />
-                            Adjuntar Archivo
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-500">Sin archivo</span>
-                        )}
-                      </td>
-
-                      {/* Acciones */}
-                      <td className="px-5 py-4 text-right whitespace-nowrap space-x-1.5">
-                        {/* Botón WhatsApp */}
-                        <button
-                          onClick={() => compartirDocumentoWhatsApp(doc)}
-                          disabled={sharingDocId === doc.id}
-                          className="p-1.5 bg-slate-800/60 hover:bg-emerald-500/20 text-slate-400 hover:text-emerald-400 rounded-xl transition-colors disabled:opacity-50"
-                          title="Enviar archivo y descripción por WhatsApp"
-                        >
-                          {sharingDocId === doc.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center justify-end gap-1">
+                          {tieneArchivo ? (
+                            <a href={doc.urlArchivo} target="_blank" rel="noreferrer" className={`${btn} bg-slate-800/60 text-slate-300 hover:bg-slate-700 hover:text-white`} title="Ver archivo" aria-label="Ver archivo">
+                              <Eye className="w-4 h-4" />
+                            </a>
                           ) : (
-                            <Send className="w-4 h-4" />
+                            <button
+                              onClick={() => { setReplacingDocId(doc.id); replaceFileInputRef.current?.click(); }}
+                              className={`${btn} bg-amber-500/10 text-amber-400 hover:bg-amber-500/20`}
+                              title="Adjuntar el archivo (PDF o foto)"
+                              aria-label="Adjuntar archivo"
+                            >
+                              <UploadCloud className="w-4 h-4" />
+                            </button>
                           )}
-                        </button>
-
-                        {/* Botón Cambiar Estado Entrega */}
-                        <button
-                          onClick={() => toggleEntregadoContador(doc)}
-                          className={`text-xs px-2.5 py-1 rounded-lg font-bold border transition-colors ${
-                            alerta.esEntregado
-                              ? "bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700"
-                              : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/30"
-                          }`}
-                          title="Marcar como entregado o pendiente para el contador"
-                        >
-                          {alerta.esEntregado ? "Desmarcar" : "Entregado"}
-                        </button>
-
-                        {/* Botón Eliminar */}
-                        <button
-                          onClick={() => doc.id && handleDelete(doc.id)}
-                          className="p-1.5 bg-slate-800/50 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 rounded-xl transition-colors"
-                          title="Eliminar documento"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                          <button
+                            onClick={() => compartirDocumentoWhatsApp(doc)}
+                            onMouseEnter={() => precargarArchivo(doc)}
+                            disabled={sharingDocId === doc.id}
+                            className={`${btn} bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20`}
+                            title="Compartir el archivo (WhatsApp, correo…)"
+                            aria-label="Compartir archivo"
+                          >
+                            {sharingDocId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                          </button>
+                          {tieneArchivo && (
+                            <button
+                              onClick={() => descargarDocumento(doc)}
+                              disabled={descargandoId === doc.id}
+                              className={`${btn} bg-slate-800/60 text-slate-300 hover:bg-slate-700 hover:text-white`}
+                              title="Descargar archivo"
+                              aria-label="Descargar archivo"
+                            >
+                              {descargandoId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                            </button>
+                          )}
+                          <button onClick={() => abrirEdicion(doc)} className={`${btn} bg-sky-500/10 text-sky-300 hover:bg-sky-500/20`} title="Editar datos" aria-label="Editar">
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => toggleEntregadoContador(doc)}
+                            className={`${btn} ${alerta.esEntregado ? "bg-emerald-500/25 text-emerald-200" : "bg-slate-800/60 text-slate-400 hover:bg-emerald-500/20 hover:text-emerald-300"}`}
+                            title={alerta.esEntregado ? "Entregado al contador (toca para desmarcar)" : "Marcar como entregado al contador"}
+                            aria-label={alerta.esEntregado ? "Desmarcar entregado" : "Marcar entregado"}
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => doc.id && handleDelete(doc.id)} className={`${btn} bg-slate-800/50 text-slate-400 hover:bg-rose-500/20 hover:text-rose-400`} title="Eliminar" aria-label="Eliminar">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1113,6 +1335,112 @@ export default function DocumentosContables() {
           </table>
         </div>
       </div>
+
+      {/* Calendario: día de cada mes para entregar las facturas al contador */}
+      {showCalendario && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center" onClick={() => setShowCalendario(false)}>
+          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Día de entrega al contador">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Entrega al contador</h3>
+                <p className="text-xs text-slate-400">
+                  {cfgBorrador.diaEntrega ? <>Todos los <b className="text-white">{cfgBorrador.diaEntrega}</b> de cada mes</> : "Elige el día de cada mes"}
+                </p>
+              </div>
+              <button onClick={() => setShowCalendario(false)} className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Cerrar">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="mt-4 grid grid-cols-7 gap-1.5">
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                <button
+                  key={d}
+                  onClick={() => setCfgBorrador({ ...cfgBorrador, diaEntrega: d })}
+                  className={`aspect-square rounded-xl text-sm font-semibold tabular-nums transition-colors ${
+                    cfgBorrador.diaEntrega === d ? "bg-emerald-500 text-white" : "bg-slate-800/70 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+            {cfgBorrador.diaEntrega && cfgBorrador.diaEntrega > 28 && (
+              <p className="mt-2 text-[11px] text-slate-500">En los meses más cortos se usará el último día del mes.</p>
+            )}
+            <label className="mt-4 block">
+              <span className="mb-1 block text-xs font-bold text-slate-300">Avisarme</span>
+              <select
+                value={cfgBorrador.diasAviso}
+                onChange={(e) => setCfgBorrador({ ...cfgBorrador, diasAviso: Number(e.target.value) })}
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              >
+                <option value={0}>El mismo día</option>
+                <option value={1}>1 día antes</option>
+                <option value={2}>2 días antes</option>
+                <option value={3}>3 días antes</option>
+                <option value={5}>5 días antes</option>
+                <option value={7}>Una semana antes</option>
+              </select>
+            </label>
+            {cfgBorrador.diaEntrega && (
+              <p className="mt-3 rounded-2xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                Próxima entrega: <b>{textoProximaEntrega(cfgBorrador)}</b>
+              </p>
+            )}
+            <div className="mt-4 flex items-center justify-between gap-2">
+              {cfg.diaEntrega ? (
+                <button onClick={() => guardarCfg({ diaEntrega: null, diasAviso: cfgBorrador.diasAviso })} disabled={guardandoCfg} className="text-xs font-semibold text-slate-400 underline underline-offset-4 hover:text-white">
+                  Quitar día fijo
+                </button>
+              ) : <span />}
+              <button
+                onClick={() => guardarCfg(cfgBorrador)}
+                disabled={guardandoCfg || !cfgBorrador.diaEntrega}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {guardandoCfg ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Guardar
+              </button>
+            </div>
+            {notificationPermission !== "granted" && (
+              <p className="mt-3 text-[11px] text-slate-500">Toca la campanita para recibir el aviso en este celular o computadora.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Archivo listo para compartir (cuando el celular pide un toque más) */}
+      {archivoListo && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center" onClick={() => setArchivoListo(null)}>
+          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Compartir archivo">
+            <h3 className="text-base font-bold text-white">Archivo listo</h3>
+            <p className="mt-1 break-all text-xs text-slate-400">{archivoListo.file.name}</p>
+            {puedeCompartirArchivos(archivoListo.file) ? (
+              <button
+                onClick={async () => {
+                  try { await compartirArchivo(archivoListo.file); setArchivoListo(null); }
+                  catch (e: any) { if (e?.name !== "AbortError") alert("No se pudo abrir el menú de compartir. Usa Descargar y envíalo desde WhatsApp."); }
+                }}
+                className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-sm font-bold text-white hover:bg-emerald-400"
+              >
+                <Send className="w-4 h-4" /> Compartir archivo (WhatsApp…)
+              </button>
+            ) : (
+              <p className="mt-3 rounded-2xl bg-slate-800/70 p-3 text-xs text-slate-300">
+                Este navegador no puede enviar archivos directo a WhatsApp. Descárgalo y en WhatsApp Web toca el clip 📎 para adjuntarlo.
+              </p>
+            )}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button onClick={() => descargarDocumento(archivoListo.doc)} className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-slate-800 text-sm font-semibold text-slate-200 hover:bg-slate-700">
+                <Download className="w-4 h-4" /> Descargar
+              </button>
+              <a href="https://web.whatsapp.com/" target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-slate-800 text-sm font-semibold text-slate-200 hover:bg-slate-700">
+                <ExternalLink className="w-4 h-4" /> WhatsApp Web
+              </a>
+            </div>
+            <button onClick={() => setArchivoListo(null)} className="mt-3 w-full text-center text-xs font-semibold text-slate-500 hover:text-white">Cerrar</button>
+          </div>
+        </div>
+      )}
 
       {/* ============================================================ */}
       {/* MODAL 1: SUBIR Y LEER FACTURA CON INTELIGENCIA ARTIFICIAL    */}
@@ -1417,7 +1745,7 @@ export default function DocumentosContables() {
                       ) : (
                         <>
                           <CheckCircle2 className="w-4 h-4" />
-                          Guardar Factura en el Sistema
+                          {editingId ? "Guardar cambios" : "Guardar Factura en el Sistema"}
                         </>
                       )}
                     </button>
@@ -1452,8 +1780,8 @@ export default function DocumentosContables() {
                   <Plus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">Nuevo Registro Manual</h3>
-                  <p className="text-xs text-slate-400">Ingresa los datos del documento contable</p>
+                  <h3 className="text-base sm:text-lg font-bold text-white">{editingId ? "Editar comprobante" : "Nuevo Registro Manual"}</h3>
+                  <p className="text-xs text-slate-400">{editingId ? "Corrige los datos que se leyeron mal y guarda los cambios" : "Ingresa los datos del documento contable"}</p>
                 </div>
               </div>
               <button
@@ -1590,7 +1918,7 @@ export default function DocumentosContables() {
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-white font-bold text-xs shadow-md shadow-sky-500/20 transition-all disabled:opacity-50"
               >
                 {savingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                Guardar Documento
+                {editingId ? "Guardar cambios" : "Guardar Documento"}
               </button>
             </div>
           </div>
