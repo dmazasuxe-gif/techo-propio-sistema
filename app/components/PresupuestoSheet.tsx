@@ -17,21 +17,35 @@ interface CustomBudgetItem {
   parcial: number;
 }
 
+export interface ParametrosPresupuesto {
+  selva: boolean;
+  gastosPct: number;
+  utilidadPct: number;
+  costoDirecto: number | null;
+}
+
 interface PresupuestoSheetProps {
   dimensiones: Dimensiones;
   insumos: Insumo[];
-  partidasApu: any[]; // Using this for the custom budget items now
-  onSaveMaster?: (items: any[]) => void;
+  partidasApu: any[]; // partidas del presupuesto (del beneficiario o la plantilla general)
+  /** Guarda el presupuesto (partidas + parámetros). Debe lanzar error si falla. */
+  onSaveMaster?: (items: any[], params: ParametrosPresupuesto) => Promise<void> | void;
+  /** Guarda las partidas como plantilla general para nuevos expedientes */
+  onSaveTemplate?: (items: any[]) => Promise<void> | void;
+  parametros?: Partial<ParametrosPresupuesto>;
+  /** El presupuesto mostrado aún es la plantilla general (no se guardó para este beneficiario) */
+  esPlantilla?: boolean;
+  beneficiario?: { id?: string; postulante?: string; dniPostulante?: string; ubicacion?: string };
 }
 
-export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, onSaveMaster }: PresupuestoSheetProps) {
+export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, onSaveMaster, onSaveTemplate, parametros, esPlantilla, beneficiario }: PresupuestoSheetProps) {
   const { largo, ancho, altura, habitaciones } = dimensiones;
 
   // State for editable Costo Directo, Gastos Generales, Utilidad and Selva Exemption
-  const [isSelvaExempt, setIsSelvaExempt] = useState<boolean>(true); // Default true for Selva (Tarapoto / San Martín)
-  const [customCostoDirecto, setCustomCostoDirecto] = useState<number | null>(null);
-  const [gastosPct, setGastosPct] = useState<number>(10);
-  const [utilidadPct, setUtilidadPct] = useState<number>(5);
+  const [isSelvaExempt, setIsSelvaExempt] = useState<boolean>(parametros?.selva ?? true); // Selva (Tarapoto / San Martín)
+  const [customCostoDirecto, setCustomCostoDirecto] = useState<number | null>(parametros?.costoDirecto ?? null);
+  const [gastosPct, setGastosPct] = useState<number>(parametros?.gastosPct ?? 10);
+  const [utilidadPct, setUtilidadPct] = useState<number>(parametros?.utilidadPct ?? 5);
 
   // Custom Items added manually or by bot
   const [customItems, setCustomItems] = useState<CustomBudgetItem[]>(partidasApu as any[] || []);
@@ -128,8 +142,8 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
     if (!onSaveMaster) return;
     setIsSaving(true);
     try {
-      await onSaveMaster(customItems);
-      alert("¡Presupuesto guardado exitosamente en Supabase!");
+      await onSaveMaster(customItems, { selva: isSelvaExempt, gastosPct, utilidadPct, costoDirecto: customCostoDirecto });
+      alert(beneficiario?.postulante ? `Presupuesto guardado para ${beneficiario.postulante}.` : "Presupuesto guardado.");
     } catch (e) {
       alert("Error al guardar presupuesto.");
     } finally {
@@ -223,10 +237,9 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
   </div>
   
   <div class="obra">
-    <div><span>Frente × Fondo</span><strong>${largo.toFixed(2)} × ${ancho.toFixed(2)} m</strong></div>
-    <div><span>Área construida</span><strong>${(largo * ancho).toFixed(2)} m²</strong></div>
-    <div><span>Dormitorios</span><strong>${habitaciones}</strong></div>
-    <div><span>Altura de muros</span><strong>${altura.toFixed(2)} m</strong></div>
+    <div style="grid-column:span 2"><span>Beneficiario</span><strong>${esc(beneficiario?.postulante)}</strong></div>
+    <div><span>DNI</span><strong>${esc(beneficiario?.dniPostulante)}</strong></div>
+    <div><span>Ubicación</span><strong>${esc(beneficiario?.ubicacion)}</strong></div>
   </div>
 
   <table>
@@ -273,14 +286,14 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
   </div>
 
   <div class="footer">
-    <div class="footer-left">Sistema Techo Propio — Constructora Maza Quiroz &nbsp;|&nbsp; Generado el ${new Date().toLocaleString("es-PE")}</div>
+    <div class="footer-left">Sistema Techo Propio — Constructora Maza Quiroz${beneficiario?.id ? ` &nbsp;|&nbsp; Expediente ${esc(beneficiario.id)}` : ""} &nbsp;|&nbsp; Generado el ${new Date().toLocaleString("es-PE")}</div>
   </div>
 
 </body>
 </html>`;
 
     printHtmlDocument({
-      title: `Presupuesto_Obra_TechoPropio_${new Date().toISOString().slice(0, 10)}`,
+      title: `Presupuesto_${(beneficiario?.postulante || "Obra").replace(/\s+/g, "_")}_${new Date().toISOString().slice(0, 10)}`,
       htmlContent: printContent,
     });
     setIsExporting(false);
@@ -541,9 +554,14 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
       {/* Tabla Detallada de Partidas de Presupuesto */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 className="text-xs font-black uppercase text-white tracking-wider">
-            PRESUPUESTO DETALLADO DE VIVIENDA UNIFAMILIAR
-          </h3>
+          <div>
+            <h3 className="text-xs font-black uppercase text-white tracking-wider">
+              PRESUPUESTO DETALLADO DE VIVIENDA UNIFAMILIAR
+            </h3>
+            {esPlantilla && (
+              <p className="mt-1 text-[12px] text-amber-300">Partiendo de la plantilla general: pulsa “Guardar Presupuesto” para guardarlo en este expediente.</p>
+            )}
+          </div>
           <div className="flex gap-4">
             <button
               onClick={handleManualSave}
@@ -553,6 +571,17 @@ export default function PresupuestoSheet({ dimensiones, insumos, partidasApu, on
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
               {isSaving ? "Guardando..." : "Guardar Presupuesto"}
             </button>
+            {onSaveTemplate && (
+              <button
+                onClick={async () => {
+                  if (!confirm("¿Usar estas partidas como plantilla general para los expedientes que aún no tienen presupuesto?")) return;
+                  try { await onSaveTemplate(customItems); alert("Plantilla general actualizada."); } catch { alert("No se pudo guardar la plantilla."); }
+                }}
+                className="bg-white/[0.06] hover:bg-white/10 text-slate-200 font-bold text-xs px-4 py-2 rounded-xl transition"
+              >
+                Usar como plantilla
+              </button>
+            )}
             <button
               onClick={handleExportToPDF}
               disabled={isExporting}

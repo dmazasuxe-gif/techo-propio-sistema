@@ -253,6 +253,9 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
                 onChange={(e) => setForm({ ...form, estado: e.target.value as any })}
                 className="w-full mt-1 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-semibold focus:outline-none transition"
               >
+                {form.estado && !["Expediente en Revisión", "Expediente Inscrito", "Expediente Elegible", "Expediente No Elegible", "Expediente con Código de Proyecto", "Expediente Aprobado"].includes(String(form.estado)) && (
+                  <option value={form.estado}>{form.estado}</option>
+                )}
                 <option value="Expediente en Revisión">Expediente en Revisión</option>
                 <option value="Expediente Inscrito">Expediente Inscrito</option>
                 <option value="Expediente Elegible">Expediente Elegible</option>

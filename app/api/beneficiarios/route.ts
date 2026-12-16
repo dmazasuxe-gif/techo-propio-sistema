@@ -18,6 +18,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "El nombre del postulante es requerido" }, { status: 400 });
     }
     const created = await addBeneficiario(body);
+    if (!created) {
+      return NextResponse.json({ error: "No se pudo guardar en la base de datos" }, { status: 500 });
+    }
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: "Error procesando solicitud" }, { status: 500 });
@@ -32,6 +35,9 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "El ID es requerido" }, { status: 400 });
     }
     const updated = await updateBeneficiario(body);
+    if (!updated) {
+      return NextResponse.json({ error: "No se pudo guardar en la base de datos" }, { status: 500 });
+    }
     return NextResponse.json(updated);
   } catch (err) {
     return NextResponse.json({ error: "Error actualizando beneficiario" }, { status: 500 });

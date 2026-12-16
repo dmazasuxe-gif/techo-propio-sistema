@@ -23,7 +23,7 @@ const DEFAULT_PLANOS: PlanoItem[] = [
 
 interface PlanosIngenieriaProps {
   planos: PlanoItem[];
-  onSave: (planos: PlanoItem[]) => void;
+  onSave: (planos: PlanoItem[]) => Promise<void> | void;
 }
 
 export default function PlanosIngenieria({ planos: initialPlanos, onSave }: PlanosIngenieriaProps) {
@@ -81,7 +81,7 @@ export default function PlanosIngenieria({ planos: initialPlanos, onSave }: Plan
           : p
       );
       setPlanos(updatedPlanos);
-      onSave(updatedPlanos);
+      await onSave(updatedPlanos);
       setToast({ msg: `✅ Archivo "${uploadData.fileName}" subido correctamente.`, type: "success" });
     } catch (err) {
       console.error("Upload error:", err);
@@ -121,7 +121,7 @@ export default function PlanosIngenieria({ planos: initialPlanos, onSave }: Plan
     try {
       const updatedPlanos = planos.filter((p) => p.id !== planoId);
       setPlanos(updatedPlanos);
-      onSave(updatedPlanos);
+      await onSave(updatedPlanos);
       setToast({ msg: "🗑️ Plano eliminado.", type: "success" });
     } catch (err) {
       console.error("Delete error:", err);
@@ -144,7 +144,7 @@ export default function PlanosIngenieria({ planos: initialPlanos, onSave }: Plan
       };
       const updatedPlanos = [...planos, newPlano];
       setPlanos(updatedPlanos);
-      onSave(updatedPlanos);
+      await onSave(updatedPlanos);
       
       setNewTitle("");
       setShowAddForm(false);

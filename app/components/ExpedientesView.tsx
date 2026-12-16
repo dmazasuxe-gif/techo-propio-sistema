@@ -371,7 +371,7 @@ export default function ExpedientesView({
                       className="flex-1 flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-xs py-2.5 px-3 rounded-2xl shadow-md shadow-sky-600/20 active:scale-95 transition-all"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Ver Expediente</span>
+                      <span>Ver ficha familiar</span>
                     </button>
 
                     {hasCoords && (

@@ -7,7 +7,6 @@ import { BENEFICIARIOS_INICIALES } from "../constants/initialData";
 import {
   ArrowLeft,
   User,
-  Ruler,
   Wrench,
   Hourglass,
   FileText,
@@ -29,8 +28,7 @@ import BeneficiaryFicha from "../components/BeneficiaryFicha";
 import DocumentManager from "../components/DocumentManager";
 import ExpedientesView from "../components/ExpedientesView";
 import FullRegistrationForm from "../components/FullRegistrationForm";
-import InteractivePlano from "../components/InteractivePlano";
-import PresupuestoSheet from "../components/PresupuestoSheet";
+import PresupuestoSheet, { type ParametrosPresupuesto } from "../components/PresupuestoSheet";
 import CronogramaObra, { type TareaGantt } from "../components/CronogramaObra";
 import PlanosIngenieria from "../components/PlanosIngenieria";
 import CronogramaPagos from "../components/CronogramaPagos";
@@ -41,6 +39,7 @@ import { LandingCMS } from "./components/LandingCMS";
 import DocumentosContables from "../components/DocumentosContables";
 import ModelosViviendaAdmin from "../components/admin/ModelosViviendaAdmin";
 import UbicacionesView from "../components/ubicaciones/UbicacionesView";
+import ExpedienteTecnicoGrid from "../components/ExpedienteTecnicoGrid";
 import { conDatoNotas, datoNotas } from "@/lib/notas";
 
 const VIEW_META: Record<
@@ -60,6 +59,7 @@ const VIEW_META: Record<
   landing_config: { label: "Config Landing", icon: Globe },
   analytics: { label: "Analíticas", icon: Globe },
   ubicaciones: { label: "Ubicaciones", icon: Map },
+  ficha_beneficiario: { label: "Ficha familiar", icon: Users },
 };
 
 export default function Home() {
@@ -68,7 +68,9 @@ export default function Home() {
   const [beneficiarios, setBeneficiarios] = useState<Beneficiario[]>(BENEFICIARIOS_INICIALES);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingBeneficiaryForForm, setEditingBeneficiaryForForm] = useState<Beneficiario | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("ficha");
+  const [activeTab, setActiveTab] = useState<string>("presupuesto");
+  // Expediente técnico: lista de tarjetas o el expediente abierto
+  const [tecnicoAbierto, setTecnicoAbierto] = useState(false);
   
   // Navigation View State
   const [activeNavView, setActiveNavView] = useState<NavView>("resumen");
@@ -109,25 +111,33 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ insumos, partidas: newPartidas }),
       });
-      if (res.ok) {
-        setPartidasApu(newPartidas);
-      }
+      if (!res.ok) throw new Error("No se pudo guardar la plantilla");
+      setPartidasApu(newPartidas);
     } catch (err) {
       console.error("Error saving presupuesto maestro:", err);
+      throw err;
     }
   };
 
   const selectedBeneficiary = beneficiarios.find((b) => b.id === selectedId);
   // Cronograma de obra guardado en el expediente (memorizado: si se recalcula en cada render,
   // el componente pierde los cambios que el usuario aún no guardó)
+  const planosObra = useMemo(() => datoNotas<React.ComponentProps<typeof PlanosIngenieria>["planos"]>(selectedBeneficiary?.notas, "planosIngenieria") || [], [selectedBeneficiary?.notas]);
+  // Presupuesto propio del beneficiario (si aún no tiene, parte de la plantilla general)
+  const presupuestoBen = useMemo(
+    () => datoNotas<{ items?: PartidaAPU[] } & Partial<ParametrosPresupuesto>>(selectedBeneficiary?.notas, "presupuesto"),
+    [selectedBeneficiary?.notas]
+  );
+  const ubicacionSel = selectedBeneficiary
+    ? [selectedBeneficiary.centroPoblado || selectedBeneficiary.distrito, selectedBeneficiary.manzana ? `Mz ${selectedBeneficiary.manzana}` : "", selectedBeneficiary.lote ? `Lt ${selectedBeneficiary.lote}` : ""].filter(Boolean).join(" · ")
+    : "";
   const tareasObra = useMemo<TareaGantt[]>(() => datoNotas<TareaGantt[]>(selectedBeneficiary?.notas, "cronogramaObra") || [], [selectedBeneficiary?.notas]);
 
   const handleNavSelect = (view: NavView) => {
     setActiveNavView(view);
     setMobileMenuOpen(false);
-    if (view === "expedientes" && !selectedId && beneficiarios.length > 0) {
-      setSelectedId(beneficiarios[0].id);
-    }
+    // Expediente técnico siempre empieza en las tarjetas de beneficiarios
+    if (view === "expedientes") setTecnicoAbierto(false);
   };
 
   // Sync Dimensiones with selected beneficiary
@@ -148,7 +158,7 @@ export default function Home() {
     if (!selectedBeneficiary) return;
     // conserva las observaciones escritas por el usuario
     const updatedBeneficiario = { ...selectedBeneficiary, notas: conDatoNotas(selectedBeneficiary.notas, key, data) };
-    handleEditBeneficiary(updatedBeneficiario);
+    return handleEditBeneficiary(updatedBeneficiario);
   };
 
   const loadBeneficiarios = useCallback(async () => {
@@ -196,17 +206,20 @@ export default function Home() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated),
-      }).catch(console.error);
+      })
+        .then((r) => { if (!r.ok) throw new Error(); })
+        .catch(() => alert("No se pudo guardar la ficha en la base de datos. Revisa tu conexión e inténtalo de nuevo."));
     } else {
       setBeneficiarios((prev) => [updated, ...prev]);
       setSelectedId(updated.id);
-      setActiveTab("ficha");
-      setActiveNavView("expedientes");
+      setActiveNavView("ficha_beneficiario");
       fetch("/api/beneficiarios", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated),
-      }).catch(console.error);
+      })
+        .then((r) => { if (!r.ok) throw new Error(); })
+        .catch(() => alert("No se pudo registrar al beneficiario en la base de datos. Revisa tu conexión e inténtalo de nuevo."));
     }
     confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
   };
@@ -219,16 +232,18 @@ export default function Home() {
 
   const handleEditBeneficiary = async (updated: Beneficiario) => {
     setBeneficiarios((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    fetch("/api/beneficiarios", {
+    // devuelve la promesa: quien guarde puede avisar si falló
+    const res = await fetch("/api/beneficiarios", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(updated),
-    }).catch(console.error);
+    });
+    if (!res.ok) throw new Error("No se pudo guardar en la base de datos");
   };
 
   const nextAutoId = `REG-${String(beneficiarios.length + 1).padStart(4, "0")}`;
   const currentViewMeta = VIEW_META[activeNavView] || { label: "Panel", icon: Sparkles };
-  const currentNav = findNavItem(activeNavView);
+  const currentNav = activeNavView === "ficha_beneficiario" ? null : findNavItem(activeNavView);
   const CurrentViewIcon = currentNav?.item.icon || currentViewMeta.icon;
 
   if (!authChecked) {
@@ -244,7 +259,7 @@ export default function Home() {
       {/* ── Barra lateral de escritorio ── */}
       <div className="hidden lg:flex lg:flex-shrink-0 lg:border-r lg:border-slate-800">
         <Sidebar
-          activeView={activeNavView}
+          activeView={activeNavView === "ficha_beneficiario" ? "registros" : activeNavView}
           onSelectView={handleNavSelect}
           onLogout={() => handleLoginStatus(false)}
         />
@@ -266,7 +281,7 @@ export default function Home() {
         aria-hidden={!mobileMenuOpen}
       >
         <Sidebar
-          activeView={activeNavView}
+          activeView={activeNavView === "ficha_beneficiario" ? "registros" : activeNavView}
           onSelectView={handleNavSelect}
           onLogout={() => {
             handleLoginStatus(false);
@@ -337,10 +352,10 @@ export default function Home() {
               beneficiarios={beneficiarios}
               onSelectBeneficiary={(id) => {
                 setSelectedId(id);
-                setActiveNavView("expedientes");
+                setActiveNavView("ficha_beneficiario");
               }}
               onDeleteBeneficiary={handleDeleteBeneficiary}
-              onEditBeneficiary={handleEditBeneficiary}
+              onEditBeneficiary={(b) => handleEditBeneficiary(b).catch(() => alert("No se pudo guardar el cambio. Revisa tu conexión e inténtalo de nuevo."))}
               onOpenEditForm={(b) => {
                 setEditingBeneficiaryForForm(b);
                 setActiveNavView("ficha_registro");
@@ -370,46 +385,44 @@ export default function Home() {
           )}
 
           {/* Module 4: Expediente Técnico e Ingeniería */}
-          {activeNavView === "expedientes" &&
-            (!selectedId ? (
-              <div className="w-full max-w-3xl mx-auto mt-6 p-8 sm:p-12 rounded-[28px] bg-slate-900 border border-slate-800 text-center space-y-4">
-                <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-white/[0.06] text-white"><Wrench className="size-6" /></span>
-                <h2 className="text-[24px] font-medium tracking-[-0.02em] text-white">
-                  Elige un beneficiario
-                </h2>
-                <p className="text-[15px] leading-relaxed text-slate-400 max-w-md mx-auto">
-                  Abre un expediente desde Beneficiarios para ver su ficha familiar, plano, presupuesto,
-                  cronograma de obra y planos de ingeniería.
-                </p>
-                <div className="flex flex-col items-center justify-center gap-2 pt-2 sm:flex-row">
-                  <button
-                    onClick={() => setActiveNavView("registros")}
-                    className="min-h-11 rounded-full bg-white px-5 text-[14px] font-medium text-slate-950 transition-colors hover:bg-slate-200 active:scale-95"
-                  >
-                    Ir a Beneficiarios
-                  </button>
-                  {beneficiarios.length > 0 && (
-                    <button
-                      onClick={() => setSelectedId(beneficiarios[0].id)}
-                      className="min-h-11 rounded-full bg-white/[0.06] px-5 text-[14px] font-medium text-slate-200 transition-colors hover:bg-white/10 active:scale-95"
-                    >
-                      Abrir {beneficiarios[0]?.postulante}
-                    </button>
-                  )}
-                </div>
+          {/* Ficha familiar del beneficiario (se abre desde Beneficiarios o Ubicaciones) */}
+          {activeNavView === "ficha_beneficiario" &&
+            (selectedBeneficiary ? (
+              <BeneficiaryFicha
+                beneficiario={selectedBeneficiary}
+                onSave={handleSaveBeneficiary}
+                onBack={() => setActiveNavView("registros")}
+              />
+            ) : (
+              <div className="mx-auto mt-6 w-full max-w-xl rounded-[28px] border border-slate-800 bg-slate-900 p-8 text-center">
+                <p className="text-[15px] text-slate-400">Elige un beneficiario de la lista para ver su ficha familiar.</p>
+                <button onClick={() => setActiveNavView("registros")} className="mt-4 min-h-11 rounded-full bg-white px-5 text-[14px] font-medium text-slate-950 hover:bg-slate-200">
+                  Ir a Beneficiarios
+                </button>
               </div>
+            ))}
+
+          {/* Module 4: Expediente Técnico — tarjetas por beneficiario → presupuesto, cronograma y planos */}
+          {activeNavView === "expedientes" &&
+            (!tecnicoAbierto || !selectedBeneficiary ? (
+              <ExpedienteTecnicoGrid
+                beneficiarios={beneficiarios}
+                onOpen={(id) => {
+                  setSelectedId(id);
+                  setActiveTab("presupuesto");
+                  setTecnicoAbierto(true);
+                }}
+              />
             ) : (
               <div className="w-full max-w-7xl mx-auto space-y-6 animate-in fade-in duration-200">
                 {/* Header for Selected Beneficiary */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-[28px] bg-slate-900 border border-slate-800">
                   <div className="space-y-1">
                     <button
-                      onClick={() => {
-                        setActiveNavView("registros");
-                      }}
-                      className="inline-flex items-center gap-1.5 text-[13px] text-slate-400 font-medium hover:text-white transition-colors"
+                      onClick={() => setTecnicoAbierto(false)}
+                      className="inline-flex min-h-9 items-center gap-1.5 text-[13px] text-slate-400 font-medium hover:text-white transition-colors"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" /> Beneficiarios
+                      <ArrowLeft className="w-3.5 h-3.5" /> Todos los expedientes
                     </button>
                     <h2 className="text-[24px] sm:text-[28px] font-medium tracking-[-0.025em] text-white">
                       {selectedBeneficiary?.postulante}
@@ -422,16 +435,20 @@ export default function Home() {
                       — {selectedBeneficiary?.distrito}, {selectedBeneficiary?.departamento}
                     </p>
                   </div>
+                  <button
+                    onClick={() => setActiveNavView("ficha_beneficiario")}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/[0.06] px-4 text-[14px] font-medium text-slate-200 transition-colors hover:bg-white/10"
+                  >
+                    <User className="w-4 h-4" /> Ver ficha familiar
+                  </button>
                 </div>
 
                 {/* Navigation Tabs */}
                 <div role="tablist" aria-label="Secciones del expediente" className="flex gap-1 overflow-x-auto rounded-full bg-slate-900 p-1 no-print overscroll-contain w-fit max-w-full border border-slate-800">
                   {[
-                    { id: "ficha", label: "Ficha Familiar", icon: User },
-                    { id: "plano", label: "Plano Interactivo", icon: Ruler },
                     { id: "presupuesto", label: "Presupuesto", icon: FileText },
                     { id: "gantt", label: "Cronograma de Obra", icon: Hourglass },
-                    { id: "planos", label: "DWG e Ingeniería", icon: CheckCircle2 },
+                    { id: "planos", label: "Planos", icon: CheckCircle2 },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -451,40 +468,17 @@ export default function Home() {
 
                 {/* Tab Views */}
                 <div className="py-2">
-                  {activeTab === "ficha" && selectedBeneficiary && (
-                    <BeneficiaryFicha
-                      beneficiario={selectedBeneficiary}
-                      onSave={handleSaveBeneficiary}
-                      onBack={() => setActiveNavView("registros")}
-                    />
-                  )}
-                  {activeTab === "plano" && (
-                    <div>
-                      <InteractivePlano
-                        dimensiones={dimensiones}
-                        onChange={(newDim) => {
-                          setDimensiones(newDim);
-                        }}
-                      />
-                      <div className="mt-4 flex justify-end">
-                        <button
-                          onClick={() => {
-                            handleSaveExpedienteData("dimensiones", dimensiones);
-                            confetti({ particleCount: 50, spread: 60 });
-                          }}
-                          className="min-h-11 rounded-full bg-white px-6 text-[14px] font-medium text-slate-950 transition-colors hover:bg-slate-200 active:scale-95"
-                        >
-                          Guardar Dimensiones
-                        </button>
-                      </div>
-                    </div>
-                  )}
                   {activeTab === "presupuesto" && (
                     <PresupuestoSheet
+                      key={selectedBeneficiary?.id}
                       dimensiones={dimensiones}
                       insumos={insumos}
-                      partidasApu={partidasApu}
-                      onSaveMaster={handleSavePresupuestoMaster}
+                      partidasApu={presupuestoBen?.items || partidasApu}
+                      esPlantilla={!presupuestoBen?.items}
+                      parametros={presupuestoBen}
+                      onSaveMaster={async (items, params) => handleSaveExpedienteData("presupuesto", { items, ...params })}
+                      onSaveTemplate={handleSavePresupuestoMaster}
+                      beneficiario={selectedBeneficiary ? { id: selectedBeneficiary.id, postulante: selectedBeneficiary.postulante, dniPostulante: selectedBeneficiary.dniPostulante, ubicacion: ubicacionSel } : undefined}
                     />
                   )}
                   {activeTab === "gantt" && (
@@ -501,15 +495,7 @@ export default function Home() {
                   )}
                   {activeTab === "planos" && (
                     <PlanosIngenieria
-                      planos={(() => {
-                        if (selectedBeneficiary?.notas) {
-                          try {
-                            const parsed = JSON.parse(selectedBeneficiary.notas);
-                            if (parsed.planosIngenieria) return parsed.planosIngenieria;
-                          } catch {}
-                        }
-                        return [];
-                      })()}
+                      planos={planosObra}
                       onSave={(planos) => handleSaveExpedienteData("planosIngenieria", planos)}
                     />
                   )}
@@ -523,8 +509,7 @@ export default function Home() {
               beneficiarios={beneficiarios}
               onOpenBeneficiary={(id) => {
                 setSelectedId(id);
-                setActiveTab("ficha");
-                setActiveNavView("expedientes");
+                setActiveNavView("ficha_beneficiario");
               }}
             />
           )}

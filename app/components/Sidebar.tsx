@@ -33,7 +33,8 @@ export type NavView =
   | "analytics"
   | "landing_config"
   | "modelos_3d"
-  | "ubicaciones";
+  | "ubicaciones"
+  | "ficha_beneficiario";
 
 type NavItem = {
   id: NavView;

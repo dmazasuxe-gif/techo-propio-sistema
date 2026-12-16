@@ -27,7 +27,7 @@ export const TAREAS_GANTT_INICIALES: TareaGantt[] = [
 
 interface CronogramaObraProps {
   tareas: TareaGantt[];
-  onSave: (tareas: TareaGantt[]) => void;
+  onSave: (tareas: TareaGantt[]) => Promise<void> | void;
   /** Datos de la vivienda para el encabezado del PDF */
   beneficiario?: { id?: string; postulante?: string; dniPostulante?: string; ubicacion?: string };
 }
@@ -54,6 +54,7 @@ export default function CronogramaObra({ tareas: initialTareas, onSave, benefici
       await onSave(tareas);
     } catch (error) {
       console.error("Error saving cronogramaObra", error);
+      alert("No se pudo guardar el cronograma. Revisa tu conexión e inténtalo de nuevo.");
     } finally {
       setIsSaving(false);
     }
