@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Download, ExternalLink, Loader2, FileWarning } from "lucide-react";
 
 /* Muestra un documento a pantalla completa: imágenes ajustadas a la pantalla y PDF
@@ -77,7 +78,8 @@ export default function VisorDocumento({ url, nombre, titulo, onCerrar }: Props)
     return () => window.removeEventListener("keydown", k);
   }, [onCerrar]);
 
-  return (
+  // En <body> para cubrir toda la pantalla aunque se abra desde la barra superior
+  return createPortal(
     <div role="dialog" aria-label={`Documento: ${titulo}`} className="fixed inset-0 z-[70] bg-black flex flex-col">
       <div className="flex items-center gap-2 px-3 sm:px-5 py-2.5 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] border-b border-white/10 bg-black/60 backdrop-blur">
         <div className="min-w-0 flex-1">
@@ -115,6 +117,7 @@ export default function VisorDocumento({ url, nombre, titulo, onCerrar }: Props)
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

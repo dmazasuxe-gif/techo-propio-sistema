@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Mic, MicOff, PhoneOff, Keyboard, Send, Volume2, VolumeX } from "lucide-react";
 import type { EstadoLlamada } from "./useLlamadaVoz";
 
@@ -42,12 +43,19 @@ export default function LlamadaPanel({
   const [teclado, setTeclado] = useState(false);
   const [texto, setTexto] = useState("");
   const etiqueta = estado === "pensando" && textoPensando ? textoPensando : TEXTO_ESTADO[estado];
+  const [montado, setMontado] = useState(false);
+  useEffect(() => { Promise.resolve().then(() => setMontado(true)); }, []);
+  if (!montado) return null;
 
-  return (
+  // Se dibuja directamente en <body>: si quedara dentro de un contenedor con blur o
+  // transform (como la barra superior), "fixed" se pegaría a ese contenedor y no a la pantalla.
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
     <div
       role="dialog"
+      aria-modal="true"
       aria-label={titulo}
-      className="fixed z-50 inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[390px] max-h-[88svh] flex flex-col rounded-[2rem] bg-gradient-to-b from-slate-900/95 to-slate-950/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl shadow-black/60 overflow-hidden"
+      className="relative w-full max-w-[400px] max-h-full flex flex-col rounded-[2rem] bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-700/80 shadow-2xl shadow-black/60 overflow-hidden"
     >
       <style>{`
         @keyframes tp-respira { 0%,100% { transform: scale(0.96); } 50% { transform: scale(1.04); } }
@@ -145,5 +153,7 @@ export default function LlamadaPanel({
         {botonExtra}
       </div>
     </div>
+    </div>,
+    document.body
   );
 }
