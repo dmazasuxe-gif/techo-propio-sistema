@@ -28,6 +28,7 @@ import BeneficiaryFicha from "../components/BeneficiaryFicha";
 import DocumentManager from "../components/DocumentManager";
 import ExpedientesView from "../components/ExpedientesView";
 import FullRegistrationForm from "../components/FullRegistrationForm";
+import AsistenteSistema from "../components/AsistenteSistema";
 import PresupuestoSheet, { type ParametrosPresupuesto } from "../components/PresupuestoSheet";
 import CronogramaObra, { type TareaGantt } from "../components/CronogramaObra";
 import PlanosIngenieria from "../components/PlanosIngenieria";
@@ -317,6 +318,8 @@ export default function Home() {
             </div>
           </div>
 
+          <div className="flex shrink-0 items-center gap-2">
+          <AsistenteSistema />
           <button
             onClick={() => {
               loadBeneficiarios();
@@ -328,6 +331,7 @@ export default function Home() {
             <RotateCw className="size-4" />
             <span className="hidden sm:inline">Actualizar</span>
           </button>
+          </div>
         </header>
 
         {/* View Router (Edge-to-edge Native Scrolling) */}
