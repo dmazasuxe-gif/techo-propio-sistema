@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Beneficiario } from "../types";
 import { UBIGEO_PERU } from "../constants/ubigeoPeru";
+import { TIPO_FOTO_PREDIO, esImagen, reducirFoto } from "@/lib/fotos-ficha";
 import { 
   UserPlus, 
   Save, 
@@ -895,72 +896,112 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
               { type: "Fotografías del Predio", label: "Fotos de la Vivienda / Predio" },
               { type: "Otros Documentos", label: "Otros Documentos Adjuntos" },
             ].map(item => {
-              const attached = (form.documentos || []).find(d => d.tipo === item.type);
+              const esFotos = item.type === TIPO_FOTO_PREDIO;
+              const adjuntos = (form.documentos || []).filter(d => d.tipo === item.type);
+              const attached = adjuntos[adjuntos.length - 1];
+              const subiendo = uploadingDocType === item.type;
 
               return (
-                <div key={item.type} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3">
-                  <div className="space-y-0.5 truncate">
-                    <span className="text-xs font-bold text-slate-300 block">{item.label}</span>
-                    <span className="text-[11px] font-mono text-slate-500 truncate block">
-                      {attached ? attached.nombre : "Sin archivo adjunto"}
-                    </span>
-                  </div>
+                <div key={item.type} className={`p-3.5 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3 ${esFotos ? "md:col-span-2" : ""}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="text-xs font-bold text-slate-300 block">{item.label}</span>
+                      <span className="text-[11px] font-mono text-slate-500 truncate block">
+                        {esFotos
+                          ? adjuntos.length
+                            ? `${adjuntos.length} foto${adjuntos.length === 1 ? "" : "s"} · se imprimen en la ficha PDF`
+                            : "Sin fotos · las que subas saldrán en la ficha PDF"
+                          : attached ? attached.nombre : "Sin archivo adjunto"}
+                      </span>
+                    </div>
 
-                  <label className="cursor-pointer bg-slate-900 hover:bg-slate-800 text-sky-400 font-bold text-xs px-3 py-1.5 rounded-xl border border-slate-700 transition shrink-0">
-                    <input
-                      type="file"
-                      className="hidden"
-                      disabled={uploadingDocType === item.type}
-                      onChange={async (e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          const file = e.target.files[0];
-                          
+                    <label className={`cursor-pointer bg-slate-900 hover:bg-slate-800 text-sky-400 font-bold text-xs px-3 py-1.5 rounded-xl border border-slate-700 transition shrink-0 ${subiendo ? "opacity-60 pointer-events-none" : ""}`}>
+                      <input
+                        type="file"
+                        className="hidden"
+                        multiple={esFotos}
+                        accept={esFotos ? "image/*" : undefined}
+                        disabled={subiendo}
+                        onChange={async (e) => {
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = "";
+                          if (!files.length) return;
+
                           setUploadingDocType(item.type);
-                          
+                          const nuevos: NonNullable<Beneficiario["documentos"]> = [];
                           try {
-                            const formData = new FormData();
-                            formData.append("file", file);
-                            formData.append("subfolder", "documentos");
+                            for (const original of files) {
+                              const file = esFotos ? await reducirFoto(original) : original;
+                              const formData = new FormData();
+                              formData.append("file", file);
+                              formData.append("subfolder", "documentos");
 
-                            const uploadRes = await fetch("/api/upload", {
-                              method: "POST",
-                              body: formData,
-                            });
+                              const uploadRes = await fetch("/api/upload", {
+                                method: "POST",
+                                body: formData,
+                              });
 
-                            let finalUrl = URL.createObjectURL(file);
-                            let finalName = file.name;
+                              let finalUrl = URL.createObjectURL(file);
+                              let finalName = file.name;
 
-                            if (uploadRes.ok) {
-                              const uploadData = await uploadRes.json();
-                              finalUrl = uploadData.url;
-                              finalName = uploadData.fileName || file.name;
-                            } else {
-                              console.warn("Upload to storage failed, using temporary local URL");
+                              if (uploadRes.ok) {
+                                const uploadData = await uploadRes.json();
+                                finalUrl = uploadData.url;
+                                finalName = uploadData.fileName || file.name;
+                              } else {
+                                console.warn("Upload to storage failed, using temporary local URL");
+                              }
+
+                              nuevos.push({
+                                id: `DOC-${Date.now()}-${Math.floor(Math.random()*1000)}`,
+                                tipo: item.type,
+                                nombre: finalName,
+                                url: finalUrl,
+                                fecha: new Date().toLocaleDateString("es-PE")
+                              });
                             }
-
-                            const newDoc = {
-                              id: `DOC-${Date.now()}-${Math.floor(Math.random()*1000)}`,
-                              tipo: item.type,
-                              nombre: finalName,
-                              url: finalUrl,
-                              fecha: new Date().toLocaleDateString("es-PE")
-                            };
-
-                            setForm(prev => ({
-                              ...prev,
-                              documentos: [...(prev.documentos || []).filter(d => d.tipo !== item.type), newDoc]
-                            }));
                           } catch (error) {
                             console.error("Error al subir archivo:", error);
                             alert("Hubo un error al subir el archivo.");
                           } finally {
+                            if (nuevos.length) {
+                              setForm(prev => ({
+                                ...prev,
+                                documentos: esFotos
+                                  ? [...(prev.documentos || []), ...nuevos]
+                                  : [...(prev.documentos || []).filter(d => d.tipo !== item.type), ...nuevos.slice(-1)]
+                              }));
+                            }
                             setUploadingDocType(null);
                           }
-                        }
-                      }}
-                    />
-                    {uploadingDocType === item.type ? "Subiendo..." : attached ? "Cambiar" : "+ Subir"}
-                  </label>
+                        }}
+                      />
+                      {subiendo ? "Subiendo..." : esFotos ? "+ Agregar fotos" : attached ? "Cambiar" : "+ Subir"}
+                    </label>
+                  </div>
+
+                  {esFotos && adjuntos.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {adjuntos.map(foto => (
+                        <div key={foto.id} className="relative aspect-square rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
+                          {esImagen(foto) ? (
+                            <img src={foto.url} alt={foto.nombre} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="absolute inset-0 grid place-items-center p-1 text-[10px] text-slate-400 text-center break-all">{foto.nombre}</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setForm(prev => ({ ...prev, documentos: (prev.documentos || []).filter(d => d.id !== foto.id) }))}
+                            className="absolute top-1 right-1 size-6 rounded-full bg-black/70 text-white text-xs font-bold grid place-items-center hover:bg-red-600"
+                            aria-label={`Quitar ${foto.nombre}`}
+                            title="Quitar foto"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

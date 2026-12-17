@@ -6,6 +6,7 @@ import { UBIGEO_PERU } from "../constants/ubigeoPeru";
 import { getExpedienteStatusBadge } from "@/lib/status-helper";
 import { printHtmlDocument } from "@/lib/print-document";
 import { conTextoNotas, textoNotas } from "@/lib/notas";
+import { fotosDelPredio, fotoParaPdf } from "@/lib/fotos-ficha";
 import {
   ArrowLeft, Save, ShieldCheck, Download,
   User, MapPin, FolderCheck, Ruler, FileText, ChevronDown, UserPlus
@@ -65,7 +66,18 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
   };
 
   // ── PDF / Print handler ────────────────────────────────────────────────────
-  const handleDownloadPDF = () => {
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const handleDownloadPDF = async () => {
+    if (generandoPdf) return;
+    setGenerandoPdf(true);
+    try {
+      await generarPdf();
+    } finally {
+      setGenerandoPdf(false);
+    }
+  };
+
+  const generarPdf = async () => {
     // Escapa el texto para que nombres con & < > no rompan el documento
     const e = (v: unknown) =>
       v === undefined || v === null || String(v).trim() === ""
@@ -74,6 +86,29 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     const f = form as Beneficiario & Record<string, unknown>;
     const observaciones = textoNotas(form.notas).trim();
     const familia = (form.cargaFamiliar || []).filter((c) => c && (c.nombres || c.apellidos || c.dni));
+    // Fotos del terreno / vivienda: se incrustan en la ficha para que el papel muestre si las tiene
+    const fotosDoc = fotosDelPredio(form.documentos);
+    const fotos = (await Promise.all(fotosDoc.map(async (d) => ({ doc: d, src: await fotoParaPdf(d.url!) }))))
+      .filter((f): f is { doc: typeof fotosDoc[number]; src: string } => !!f.src);
+    const figura = (f: (typeof fotos)[number], i: number) => `
+        <figure class="foto" data-pdf-keep>
+          <img src="${f.src}" alt="Foto ${i + 1}"/>
+          <figcaption>Foto ${i + 1}${f.doc.fecha ? ` · ${e(f.doc.fecha)}` : ""}</figcaption>
+        </figure>`;
+    // El título va pegado a la primera fila de fotos para que no quede solo al final de una página
+    const fotosHtml = fotos.length ? `
+  <div class="section fotos-section">
+    <div data-pdf-keep>
+      <div class="section-title">📷 Fotografías del Predio / Vivienda (${fotos.length})</div>
+      <div class="section-body" style="padding-bottom:${fotos.length > 2 ? "0" : "12px"}">
+        <div class="fotos-grid">${fotos.slice(0, 2).map((f, i) => figura(f, i)).join("")}</div>
+      </div>
+    </div>
+    ${fotos.length > 2 ? `
+    <div class="section-body" style="padding-top:10px">
+      <div class="fotos-grid">${fotos.slice(2).map((f, i) => figura(f, i + 2)).join("")}</div>
+    </div>` : ""}
+  </div>` : "";
     const printContent = `
 <!DOCTYPE html>
 <html lang="es">
@@ -119,6 +154,14 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     .sign-area { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 56px; padding: 0 20px; }
     .sign-line { border-top: 1px solid #334155; padding-top: 6px; text-align: center; font-size: 9px; color: #64748b; }
     .notes-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; padding: 8px 10px; min-height: 40px; font-size: 11px; color: #475569; }
+    .fotos-badge { font-size: 9px; font-weight: 700; padding: 3px 8px; border-radius: 5px; }
+    .fotos-si { background: rgba(34,197,94,0.18); color: #bbf7d0; border: 1px solid rgba(34,197,94,0.45); }
+    .fotos-no { background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.3); }
+    .fotos-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .foto { border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background: #f8fafc; }
+    .foto { text-align: center; }
+    .foto img { display: block; max-width: 100%; max-height: 300px; margin: 0 auto; }
+    .foto figcaption { padding: 4px 8px; font-size: 9px; color: #64748b; font-weight: 600; }
     .watermark { display: none; position: fixed; bottom: 30mm; left: 50%; transform: translateX(-50%); font-size: 60px; color: rgba(15,23,42,0.035); font-weight: 900; white-space: nowrap; pointer-events: none; z-index: 0; }
   </style>
 </head>
@@ -133,6 +176,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     <div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
       <div class="exp-badge">📋 EXP: ${e(form.id)}</div>
       ${getStatusHtmlClass(form.estado)}
+      <span class="fotos-badge ${fotos.length ? "fotos-si" : "fotos-no"}">${fotos.length ? `📷 Con fotos del predio (${fotos.length})` : "Sin fotos del predio"}</span>
       <span style="font-size:9px;opacity:0.6">Emitido: ${new Date().toLocaleDateString("es-PE", { day: "2-digit", month: "long", year: "numeric" })}</span>
     </div>
   </div>
@@ -241,6 +285,8 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     </div>
   </div>` : ""}
 
+  ${fotosHtml}
+
   <div class="sign-area">
     <div class="sign-line">
       Firma del Postulante<br/>
@@ -261,7 +307,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
 </body>
 </html>`;
 
-    printHtmlDocument({
+    await printHtmlDocument({
       title: `Ficha_Beneficiario_${(form.postulante || form.id || "Expediente").replace(/\s+/g, "_")}`,
       htmlContent: printContent,
     });
@@ -300,9 +346,10 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
           <button
             type="button"
             onClick={handleDownloadPDF}
+            disabled={generandoPdf}
             className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-emerald-700/25 transition"
           >
-            <Download className="w-4 h-4" /> Descargar Ficha PDF
+            <Download className="w-4 h-4" /> {generandoPdf ? "Generando PDF…" : "Descargar Ficha PDF"}
           </button>
         </div>
       </div>
@@ -849,9 +896,10 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
         <button
           type="button"
           onClick={handleDownloadPDF}
+            disabled={generandoPdf}
           className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-bold px-5 py-3 rounded-2xl shadow-lg shadow-emerald-700/25 transition"
         >
-          <Download className="w-4 h-4" /> Descargar Ficha PDF
+          <Download className="w-4 h-4" /> {generandoPdf ? "Generando PDF…" : "Descargar Ficha PDF"}
         </button>
       </div>
 
