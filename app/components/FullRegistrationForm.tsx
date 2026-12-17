@@ -156,21 +156,21 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
       if (c.campo === "departamento") {
         const dep = buscarEn(Object.keys(UBIGEO_PERU), c.valor);
         if (!dep) { hechos.push(`No encontré el departamento "${c.valor}"`); continue; }
-        next.departamento = dep; next.expediente = dep; next.provincia = ""; next.distrito = "";
+        next.departamento = dep; next.expediente = ""; next.provincia = ""; next.distrito = "";
         hechos.push(`Departamento: ${dep}`);
         continue;
       }
       if (c.campo === "provincia") {
         const prov = buscarEn(Object.keys(UBIGEO_PERU[next.departamento] || {}), c.valor);
         if (!prov) { hechos.push(`La provincia "${c.valor}" no está en ${next.departamento || "el departamento elegido"}`); continue; }
-        next.provincia = prov; next.distrito = "";
+        next.provincia = prov; next.distrito = ""; next.expediente = "";
         hechos.push(`Provincia: ${prov}`);
         continue;
       }
       if (c.campo === "distrito") {
         const dist = buscarEn((UBIGEO_PERU[next.departamento] || {})[next.provincia] || [], c.valor);
         if (!dist) { hechos.push(`El distrito "${c.valor}" no está en ${next.provincia || "la provincia elegida"}`); continue; }
-        next.distrito = dist;
+        next.distrito = dist; next.expediente = dist;
         hechos.push(`Distrito: ${dist}`);
         continue;
       }
@@ -224,7 +224,7 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
       departamento: selectedDep,
       provincia: "",
       distrito: "",
-      expediente: selectedDep
+      expediente: ""
     }));
   };
 
@@ -233,7 +233,8 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
     setForm(prev => ({
       ...prev,
       provincia: selectedProv,
-      distrito: ""
+      distrito: "",
+      expediente: ""
     }));
   };
 
@@ -260,6 +261,8 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
 
     const finalData: Beneficiario = {
       ...form,
+      // El nombre de grupo es el distrito donde se construye la vivienda
+      expediente: form.distrito || form.expediente || "",
       postulante: fullPostulante,
       direccion: finalDir
     };
@@ -355,9 +358,11 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
               <label className="text-xs font-semibold text-slate-400">Nombre de Grupo / Expediente</label>
               <input
                 type="text"
-                value={form.expediente || ""}
-                onChange={(e) => setForm({ ...form, expediente: e.target.value })}
-                className="w-full mt-1 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-xs text-white uppercase font-bold focus:outline-none transition"
+                disabled
+                value={form.distrito || form.expediente || ""}
+                placeholder="Se llena al elegir el distrito"
+                title="Se llena solo con el distrito del predio"
+                className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white uppercase font-bold placeholder:normal-case placeholder:font-normal placeholder:text-slate-600 cursor-not-allowed"
               />
             </div>
 
@@ -770,7 +775,7 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
               <div className="relative mt-1">
                 <select
                   value={form.distrito}
-                  onChange={(e) => setForm({ ...form, distrito: e.target.value })}
+                  onChange={(e) => setForm({ ...form, distrito: e.target.value, expediente: e.target.value })}
                   disabled={!form.provincia}
                   className="w-full bg-slate-950 border border-sky-500/50 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold appearance-none focus:outline-none transition shadow-md shadow-sky-500/10 disabled:opacity-50"
                 >

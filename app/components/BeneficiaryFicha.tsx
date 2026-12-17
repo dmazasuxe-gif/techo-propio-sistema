@@ -62,7 +62,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
     const fullDir = `${form.calle || ""} Mz ${form.manzana || ""} Lt ${form.lote || ""}`.trim();
     const finalDir = fullDir || form.direccion || `Distrito de ${form.distrito}`;
     const fullPostulante = `${form.nombres || ""} ${form.apellidoPaterno || ""} ${form.apellidoMaterno || ""}`.trim() || form.postulante;
-    onSave({ ...form, postulante: fullPostulante, direccion: finalDir });
+    onSave({ ...form, postulante: fullPostulante, direccion: finalDir, expediente: form.distrito || form.expediente || "" });
   };
 
   // ── PDF / Print handler ────────────────────────────────────────────────────
@@ -399,9 +399,11 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
             <label className="text-xs font-semibold text-slate-400">Nombre de Grupo / Expediente</label>
             <input
               type="text"
-              value={form.expediente || ""}
-              onChange={(e) => setForm({ ...form, expediente: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-xs text-white uppercase font-bold focus:outline-none transition"
+              disabled
+              value={form.distrito || form.expediente || ""}
+              placeholder="Se llena al elegir el distrito"
+              title="Se llena solo con el distrito del predio"
+              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white uppercase font-bold placeholder:normal-case placeholder:font-normal placeholder:text-slate-600 cursor-not-allowed"
             />
           </div>
           <div>
