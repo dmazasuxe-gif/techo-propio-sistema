@@ -90,11 +90,40 @@ async function ensureBucketExists(bucketName: string) {
   }
 }
 
+// Código QR de los comprobantes electrónicos SUNAT:
+// RUC emisor | tipo (01 factura, 03 boleta, 07 nota de crédito) | serie | número | IGV | total | fecha | tipo doc. cliente | doc. cliente | ...
+function leerQrSunat(qr: string | null): { ruc?: string; tipo?: string; nro?: string; igv?: number; total?: number; fecha?: string } | null {
+  if (!qr || !qr.includes("|")) return null;
+  const p = qr.split("|").map((x) => x.trim());
+  if (p.length < 7) return null;
+  const ruc = p[0].replace(/\D/g, "");
+  if (!rucValido(ruc) || ruc === RUC_EMPRESA) return null;
+  const tipos: Record<string, string> = { "01": "Factura", "03": "Boleta de Venta", "07": "Nota de Crédito", "08": "Nota de Débito", "12": "Comprobante" };
+  const serie = p[2].toUpperCase();
+  const numero = p[3].replace(/\D/g, "");
+  return {
+    ruc,
+    tipo: tipos[p[1]] || undefined,
+    nro: serie && numero ? `${serie}-${numero}` : undefined,
+    igv: parseMonto(p[4]) ?? undefined,
+    total: parseMonto(p[5]) ?? undefined,
+    fecha: parseFecha(p[6]) ?? undefined,
+  };
+}
+
+async function archivoADataUri(f: FormDataEntryValue | null): Promise<string | null> {
+  if (!f || typeof f === "string" || !f.size || f.size > 2.5 * 1024 * 1024) return null;
+  return `data:${f.type || "image/jpeg"};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}`;
+}
+
 export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
     const autoSave = formData.get("autoSave") === "true";
+    const zoomSup = await archivoADataUri(formData.get("zoomSup"));
+    const zoomInf = await archivoADataUri(formData.get("zoomInf"));
+    const qrSunat = leerQrSunat(typeof formData.get("qr") === "string" ? String(formData.get("qr")) : null);
 
     if (!file) {
       return NextResponse.json({ error: "No se proporcionó ningún archivo." }, { status: 400 });
@@ -170,84 +199,92 @@ Si un dato no aparece o no se lee con seguridad, devuélvelo como null (no inven
 Responde únicamente con un objeto json válido con las claves: emisor, ruc, tipoDocumento, numeroDocumento, fecha, monto, concepto, subtotal, igv, moneda.`;
 
     let messagesContent: any[] = [];
+    let textoPdf = "";
+    const nombrePdf = (file.name || "factura.pdf").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 60) || "factura.pdf";
 
     if (isPdf) {
-      // Estrategia 1: Extractor nativo de texto de streams zlib (100% confiable y sin fallos en Vercel)
-      let extractedText = extractTextFromPdfBuffer(buffer);
-
-      // Estrategia 2: Intentar pdf-parse v2 complementario
+      // Texto del PDF (si lo tiene) como apoyo
+      textoPdf = extractTextFromPdfBuffer(buffer);
       try {
         const { PDFParse } = await import("pdf-parse");
         const parser = new PDFParse({ data: buffer });
         await parser.load();
         const textResult = await parser.getText();
-        const pdfParseText = (textResult?.text || "").trim();
-        if (pdfParseText.length > extractedText.length) {
-          extractedText = pdfParseText;
-        }
+        const t = (textResult?.text || "").trim();
+        if (t.length > textoPdf.length) textoPdf = t;
         await parser.destroy();
       } catch (err) {
         console.warn("Aviso al ejecutar pdf-parse:", err);
       }
-
-      // Estrategia 3: Buscar si hay una imagen escaneada incrustada en el PDF
-      const embeddedJpeg = extractFirstJpegFromPdf(buffer);
-
-      if (embeddedJpeg) {
-        messagesContent = [
-          {
-            type: "text",
-            text: `${promptInstructions}\n\nTexto extraído del documento PDF:\n${extractedText || "Documento escaneado."}`,
-          },
-          {
-            type: "image_url",
-            image_url: { url: embeddedJpeg },
-          },
-        ];
-      } else {
-        messagesContent = [
-          {
-            type: "text",
-            text: `${promptInstructions}\n\nTexto íntegro extraído del documento PDF:\n${extractedText || "No se detectó texto directo."}`,
-          },
-        ];
+      // Se envía el PDF completo: la IA ve cada página como imagen y además su texto,
+      // así lee también los PDF escaneados o hechos con el celular (antes solo se usaba el texto).
+      messagesContent = [
+        { type: "text", text: `${promptInstructions}\n\nTexto que se pudo sacar del PDF (puede venir incompleto o desordenado; manda lo que se VE en las páginas):\n${textoPdf.slice(0, 12000) || "(sin texto: es un escaneo o foto)"}` },
+        { type: "file", file: { filename: nombrePdf.endsWith(".pdf") ? nombrePdf : nombrePdf + ".pdf", file_data: `data:application/pdf;base64,${buffer.toString("base64")}` } },
+      ];
+      const jpeg = extractFirstJpegFromPdf(buffer);
+      if (jpeg && jpeg.length < 4_000_000) {
+        messagesContent.push({ type: "text", text: "Imagen escaneada que viene dentro del PDF, a resolución completa:" });
+        messagesContent.push({ type: "image_url", image_url: { url: jpeg, detail: "high" } });
       }
     } else {
-      // Imagen (JPG, PNG, WebP)
-      const base64Image = buffer.toString("base64");
+      // Foto: imagen completa + acercamientos de cabecera y totales ("zoom")
       const mime = file.type || "image/jpeg";
-      const dataUri = `data:${mime};base64,${base64Image}`;
-
       messagesContent = [
         { type: "text", text: promptInstructions },
-        {
-          type: "image_url",
-          image_url: { url: dataUri },
-        },
+        { type: "text", text: "Comprobante completo:" },
+        { type: "image_url", image_url: { url: `data:${mime};base64,${buffer.toString("base64")}`, detail: "high" } },
       ];
+      if (zoomSup) messagesContent.push({ type: "text", text: "Acercamiento de la parte superior (emisor, RUC, tipo y número del comprobante, fecha):" }, { type: "image_url", image_url: { url: zoomSup, detail: "high" } });
+      if (zoomInf) messagesContent.push({ type: "text", text: "Acercamiento de la parte inferior (detalle, subtotal, IGV, IMPORTE TOTAL):" }, { type: "image_url", image_url: { url: zoomInf, detail: "high" } });
+    }
+    if (qrSunat) {
+      messagesContent.push({ type: "text", text: `Datos leídos del código QR SUNAT del comprobante (son exactos): RUC emisor ${qrSunat.ruc}, ${qrSunat.tipo || ""} ${qrSunat.nro || ""}, total ${qrSunat.total ?? "?"}, IGV ${qrSunat.igv ?? "?"}, fecha ${qrSunat.fecha || "?"}.` });
     }
 
-    // Modelo con visión. gpt-4o lee fotos y escaneos con mucha más precisión que gpt-4o-mini;
-    // se puede cambiar con la variable INVOICE_AI_MODEL.
-    const completion = await openai.chat.completions.create({
-      model: process.env.INVOICE_AI_MODEL || "gpt-4o",
-      response_format: { type: "json_object" },
-      temperature: 0.1,
-      messages: [
-        {
-          role: "user",
-          content: messagesContent,
-        },
-      ],
-    });
+    const modelo = process.env.INVOICE_AI_MODEL || "gpt-4o";
+    const pedir = async (contenido: any[]) => {
+      const c = await openai.chat.completions.create({
+        model: modelo,
+        response_format: { type: "json_object" },
+        temperature: 0,
+        messages: [{ role: "user", content: contenido }],
+      });
+      try { return JSON.parse(c.choices[0]?.message?.content || "{}"); } catch { return {}; }
+    };
 
-    const rawContent = completion.choices[0]?.message?.content || "{}";
-    let parsedData: any = {};
-    try {
-      parsedData = JSON.parse(rawContent);
-    } catch (parseErr) {
-      console.error("Error al parsear respuesta JSON de OpenAI:", parseErr, rawContent);
-      return NextResponse.json({ error: "No se pudo interpretar la respuesta de la IA." }, { status: 500 });
+    const parsedData: any = await pedir(messagesContent);
+
+    // Segunda lectura enfocada ("zoom") solo en lo que faltó o no cuadra
+    const rucIA = String(parsedData.ruc ?? "").replace(/\D/g, "");
+    const faltan: string[] = [];
+    if (!qrSunat && (!rucValido(rucIA) || rucIA === RUC_EMPRESA)) faltan.push("ruc (11 dígitos del EMISOR, cerca de su razón social o en el recuadro del comprobante)");
+    if (!parseMonto(parsedData.monto) && !qrSunat?.total) faltan.push("monto (IMPORTE TOTAL, abajo, junto a 'TOTAL', 'IMPORTE TOTAL' o 'TOTAL A PAGAR')");
+    if (!String(parsedData.emisor || "").trim() || /maza\s*quiroz/i.test(String(parsedData.emisor))) faltan.push("emisor (razón social del vendedor, arriba junto al logo; NO es Constructora Maza Quiroz)");
+    if (!String(parsedData.concepto || "").trim()) faltan.push("concepto (lista de productos o servicios con sus cantidades)");
+    if (!parseFecha(parsedData.fecha) && !qrSunat?.fecha) faltan.push("fecha de emisión");
+    if (!String(parsedData.numeroDocumento || "").trim() && !qrSunat?.nro) faltan.push("numeroDocumento (serie y número, ej. F001-00000168)");
+    if (faltan.length) {
+      const segunda = await pedir([
+        ...messagesContent,
+        { type: "text", text: `En una primera lectura no se encontraron con seguridad estos datos: ${faltan.join("; ")}.\nAcércate a cada zona del comprobante y búscalos con mucho cuidado, letra por letra. Primera lectura: ${JSON.stringify(parsedData).slice(0, 2000)}\nDevuelve el objeto json completo corregido con las mismas claves.` },
+      ]);
+      for (const k of ["emisor", "ruc", "tipoDocumento", "numeroDocumento", "fecha", "monto", "concepto", "subtotal", "igv", "moneda"]) {
+        const v = segunda?.[k];
+        const actual = parsedData[k];
+        const vacio = actual == null || actual === "" || (k === "ruc" && (!rucValido(String(actual).replace(/\D/g, "")) || String(actual).replace(/\D/g, "") === RUC_EMPRESA)) || (k === "monto" && !parseMonto(actual)) || (k === "emisor" && /maza\s*quiroz/i.test(String(actual)));
+        if (v != null && v !== "" && vacio) parsedData[k] = v;
+      }
+    }
+
+    // El QR de SUNAT manda sobre lo que leyó la IA
+    if (qrSunat) {
+      parsedData.ruc = qrSunat.ruc;
+      if (qrSunat.total) parsedData.monto = qrSunat.total;
+      if (qrSunat.igv != null) parsedData.igv = qrSunat.igv;
+      if (qrSunat.fecha) parsedData.fecha = qrSunat.fecha;
+      if (qrSunat.nro) parsedData.numeroDocumento = qrSunat.nro;
+      if (qrSunat.tipo) parsedData.tipoDocumento = qrSunat.tipo;
     }
 
     // ── Normalización y validación de lo que devolvió la IA ──
@@ -268,7 +305,7 @@ Responde únicamente con un objeto json válido con las claves: emisor, ruc, tip
     let ruc = String(parsedData.ruc ?? "").replace(/\D/g, "");
     const avisos: string[] = [];
     if (!ruc || ruc === RUC_EMPRESA || !rucValido(ruc)) {
-      const textoPlano = messagesContent.map((m) => (m.type === "text" ? m.text : "")).join(" ");
+      const textoPlano = textoPdf + " " + messagesContent.map((m) => (m.type === "text" ? m.text : "")).join(" ");
       const candidato = (textoPlano.match(/\b(10|15|16|17|20)\d{9}\b/g) || []).find((r) => r !== RUC_EMPRESA && rucValido(r));
       if (candidato) ruc = candidato;
       else if (ruc === RUC_EMPRESA) ruc = "";
@@ -276,6 +313,10 @@ Responde únicamente con un objeto json válido con las claves: emisor, ruc, tip
     }
     if (!monto) avisos.push("Revisa el monto total: no se pudo leer.");
     if (!parseFecha(parsedData.fecha)) avisos.push("Revisa la fecha de emisión: se puso la de hoy.");
+    if (monto && subtotal != null && igv != null && Math.abs(subtotal + igv - monto) > 1) {
+      avisos.push(`Revisa los montos: subtotal + IGV (${(subtotal + igv).toFixed(2)}) no coincide con el total (${monto.toFixed(2)}).`);
+    }
+    if (qrSunat) avisos.push("RUC, número, fecha y total confirmados con el código QR de la factura.");
 
     const moneda = String(parsedData.moneda || "PEN").toUpperCase().includes("USD") ? "USD" : "PEN";
     const numeroDocumento = String(parsedData.numeroDocumento ?? "").toUpperCase().replace(/\s+/g, "").slice(0, 30);
@@ -284,7 +325,7 @@ Responde únicamente con un objeto json válido con las claves: emisor, ruc, tip
       tipoDocumento: parsedData.tipoDocumento || "Factura",
       numeroDocumento,
       fecha: fechaDoc,
-      emisor: (parsedData.emisor || "").toString().trim() || "Proveedor General",
+      emisor: (/maza\s*quiroz/i.test(String(parsedData.emisor || "")) ? "" : (parsedData.emisor || "").toString().trim()) || "Proveedor General",
       ruc,
       concepto: conceptoTexto,
       monto,

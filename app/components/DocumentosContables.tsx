@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, useMemo } from "react";
 import { DocumentoContable } from "../types";
 import confetti from "canvas-confetti";
 import { armarConcepto, leerFactura, simboloMoneda } from "@/lib/factura";
+import { prepararFactura } from "@/lib/factura-imagen";
 import { type ConfigContabilidad, getFechaEntregaContador, parseFechaDoc, proximaEntrega, ymd } from "@/lib/contabilidad";
 import {
   Receipt,
@@ -40,29 +41,6 @@ const CONFIG_LOCAL = "tp-config-contabilidad";
 function cleanConcepto(concepto?: string): string {
   if (!concepto) return "Sin concepto";
   return leerFactura(concepto).texto || "Gasto o compra facturada";
-}
-
-// Reduce fotos grandes del celular antes de subirlas (Vercel no acepta más de ~4.5 MB por envío)
-async function prepararArchivo(file: File): Promise<File> {
-  const isImage = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
-  if (!isImage) {
-    if (file.size > 4 * 1024 * 1024) {
-      throw new Error("El PDF pesa más de 4 MB. Vuelve a exportarlo más liviano o sube una foto de la factura.");
-    }
-    return file;
-  }
-  if (file.size < 1.5 * 1024 * 1024) return file;
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
-  const max = 2200; // suficiente para leer letras pequeñas de la factura
-  const k = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * k);
-  canvas.height = Math.round(bitmap.height * k);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.86));
-  if (!blob) return file;
-  return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
 export default function DocumentosContables() {
@@ -400,9 +378,12 @@ export default function DocumentosContables() {
     try {
       setAiStepText("Subiendo comprobante a Supabase Storage...");
 
-      const listo = await prepararArchivo(file);
+      const listo = await prepararFactura(file);
       const bodyData = new FormData();
-      bodyData.append("file", listo);
+      bodyData.append("file", listo.archivo);
+      if (listo.zoomSup) bodyData.append("zoomSup", listo.zoomSup);
+      if (listo.zoomInf) bodyData.append("zoomInf", listo.zoomInf);
+      if (listo.qr) bodyData.append("qr", listo.qr);
       bodyData.append("autoSave", "false");
 
       setTimeout(() => {
@@ -1486,9 +1467,14 @@ export default function DocumentosContables() {
               )}
 
               {/* Formulario de revisión tras extracción con IA */}
-              {isFormReady && aiAvisos.length > 0 && (
+              {isFormReady && aiAvisos.some((a) => /^✓|confirmados/.test(a)) && (
+                <div className="mb-2 space-y-1 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                  {aiAvisos.filter((a) => /^✓|confirmados/.test(a)).map((a, i) => <p key={i}>{a.startsWith("✓") ? a : `✓ ${a}`}</p>)}
+                </div>
+              )}
+              {isFormReady && aiAvisos.some((a) => !/^✓|confirmados/.test(a)) && (
                 <div className="mb-3 space-y-1 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                  {aiAvisos.map((a, i) => <p key={i}>⚠️ {a}</p>)}
+                  {aiAvisos.filter((a) => !/^✓|confirmados/.test(a)).map((a, i) => <p key={i}>⚠️ {a}</p>)}
                 </div>
               )}
               {isFormReady && (
