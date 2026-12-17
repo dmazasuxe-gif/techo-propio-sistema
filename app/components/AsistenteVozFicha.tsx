@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Mic, Square, Send, X, Undo2, Volume2, VolumeX, Loader2, Sparkles } from "lucide-react";
+import { Mic, Square, Send, X, Undo2, Volume2, VolumeX, Loader2, Sparkles, MessagesSquare } from "lucide-react";
 import type { RespuestaAsistente, TurnoAsistente } from "@/lib/asistente-ficha";
 
 interface Mensaje {
@@ -10,6 +10,7 @@ interface Mensaje {
   texto: string;
   aplicados?: string[];
   avisos?: string[];
+  pendientes?: string[];
   error?: boolean;
 }
 
@@ -49,6 +50,8 @@ function tipoAudio(): string {
 }
 
 const VOZ_LOCAL = "tp-asistente-voz";
+const CONV_LOCAL = "tp-asistente-conversacion";
+const ahora = () => Date.now();
 
 export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, puedeDeshacer }: Props) {
   const [abierto, setAbierto] = useState(false);
@@ -58,6 +61,14 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
   const [texto, setTexto] = useState("");
   const [hablar, setHablar] = useState(true);
   const [segundos, setSegundos] = useState(0);
+  const [conversacion, setConversacion] = useState(true);
+  const [omitidos, setOmitidos] = useState<string[]>([]);
+  const conversacionRef = useRef(true);
+  const abiertoRef = useRef(false);
+  const vadRef = useRef<{ fuente: MediaStreamAudioSourceNode; timer: ReturnType<typeof setInterval> } | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const descartarRef = useRef(false);
+  const iniciarRef = useRef<() => void>(() => {});
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -71,10 +82,13 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
 
   useEffect(() => { fichaRef.current = ficha; }, [ficha]);
   useEffect(() => { mensajesRef.current = mensajes; }, [mensajes]);
+  useEffect(() => { conversacionRef.current = conversacion; }, [conversacion]);
+  useEffect(() => { abiertoRef.current = abierto; }, [abierto]);
 
   useEffect(() => {
     const v = typeof window !== "undefined" ? localStorage.getItem(VOZ_LOCAL) : null;
     if (v === "0") Promise.resolve().then(() => setHablar(false));
+    if (localStorage.getItem(CONV_LOCAL) === "0") Promise.resolve().then(() => setConversacion(false));
   }, []);
 
   useEffect(() => {
@@ -89,15 +103,28 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
+    audioCtxRef.current?.close().catch(() => {});
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
   }, []);
 
+  const omitidosRef = useRef<string[]>([]);
+  const actualizarOmitidos = (lista: string[]) => { omitidosRef.current = lista; setOmitidos(lista); };
+
   const agregar = (m: Omit<Mensaje, "id">) => setMensajes((prev) => [...prev, { ...m, id: idRef.current++ }]);
 
-  const decir = (frase: string) => {
-    if (!hablar || typeof window === "undefined" || !window.speechSynthesis) return;
+  // En modo conversación vuelve a escuchar cuando termina de responder
+  const escucharDeNuevo = () => {
+    if (conversacionRef.current && abiertoRef.current) setTimeout(() => iniciarRef.current(), 250);
+  };
+
+  const decir = (frase: string, seguir: boolean) => {
+    if (!hablar || typeof window === "undefined" || !window.speechSynthesis) {
+      if (seguir) escucharDeNuevo();
+      return;
+    }
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(frase);
+    if (seguir) u.onend = escucharDeNuevo;
     u.lang = "es-PE";
     const voz = window.speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith("es"));
     if (voz) u.voice = voz;
@@ -118,7 +145,7 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
       const res = await fetch("/api/asistente-ficha", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: limpio, ficha: fichaRef.current, historial }),
+        body: JSON.stringify({ texto: limpio, ficha: { ...fichaRef.current, omitidos: omitidosRef.current }, historial }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -127,8 +154,11 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
       }
       const r = data as RespuestaAsistente;
       const aplicados = await onRespuesta(r);
-      agregar({ rol: "asistente", texto: r.respuesta, aplicados, avisos: r.avisos });
-      decir([r.respuesta, ...(r.avisos || []).slice(0, 2)].join(" "));
+      if (r.accion === "limpiar") actualizarOmitidos([]);
+      else if (r.omitir?.length) actualizarOmitidos([...new Set([...omitidosRef.current, ...r.omitir])]);
+      agregar({ rol: "asistente", texto: r.respuesta, aplicados, avisos: r.avisos, pendientes: r.accion === "guardar" ? [] : r.pendientes });
+      // Tras guardar, la conversación termina; si no, sigue escuchando
+      decir([...(r.avisos || []).slice(0, 2), r.respuesta].join(" "), r.accion !== "guardar");
     } catch {
       agregar({ rol: "asistente", texto: "Sin conexión con el asistente. Revisa tu internet.", error: true });
     } finally {
@@ -166,6 +196,15 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
 
   const iniciar = async () => {
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+    // Un solo AudioContext, creado en el primer toque (iPhone no deja activarlo sin toque)
+    try {
+      if (!audioCtxRef.current) {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audioCtxRef.current = new AC();
+      }
+      if (audioCtxRef.current.state === "suspended") audioCtxRef.current.resume().catch(() => {});
+    } catch { /* sin detección de silencio */ }
+    descartarRef.current = false;
     const mime = tipoAudio();
     if (sinTranscriptorRef.current || !mime || !navigator.mediaDevices?.getUserMedia) {
       iniciarNavegador();
@@ -181,6 +220,12 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
         const blob = new Blob(trozosRef.current, { type: mime.split(";")[0] });
+        if (descartarRef.current) {
+          // No habló: no se envía y la conversación se pausa
+          descartarRef.current = false;
+          agregar({ rol: "asistente", texto: "No te escuché. Toca el micrófono cuando quieras seguir.", error: true });
+          return;
+        }
         if (blob.size < 800) return;
         setPensando(true);
         try {
@@ -211,12 +256,53 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
       setSegundos(0);
       setGrabando(true);
       rec.start();
+      vigilarSilencio(stream);
     } catch {
       agregar({ rol: "asistente", texto: "No pude usar el micrófono. Revisa el permiso del navegador.", error: true });
     }
   };
 
+  // Detecta cuándo dejaste de hablar para enviar solo (1,6 s de silencio)
+  const vigilarSilencio = (stream: MediaStream) => {
+    try {
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      const fuente = ctx.createMediaStreamSource(stream);
+      fuente.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      let hablo = false;
+      let ultimaVoz = ahora();
+      const inicio = ahora();
+      let base = 0.01;
+      const timer = setInterval(() => {
+        an.getByteTimeDomainData(buf);
+        let suma = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; suma += v * v; }
+        const rms = Math.sqrt(suma / buf.length);
+        if (ctx.state !== "running") return; // audio bloqueado: el usuario toca ■
+        if (ahora() - inicio < 400) { base = Math.min(0.05, Math.max(base, rms)); return; }
+        if (rms > Math.max(0.025, base * 2.2)) { hablo = true; ultimaVoz = ahora(); }
+        const silencio = ahora() - ultimaVoz;
+        if (hablo && silencio > 1600) detener();
+        else if (!hablo && ahora() - inicio > 9000) { descartarRef.current = true; detener(); }
+      }, 100);
+      vadRef.current = { fuente, timer };
+    } catch {
+      /* sin detección: el usuario toca ■ */
+    }
+  };
+
+  const pararVad = () => {
+    if (!vadRef.current) return;
+    clearInterval(vadRef.current.timer);
+    try { vadRef.current.fuente.disconnect(); } catch { /* ya desconectada */ }
+    vadRef.current = null;
+  };
+
   const detener = () => {
+    pararVad();
     setGrabando(false);
     if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
     recorderRef.current = null;
@@ -227,6 +313,14 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
   useEffect(() => {
     if (grabando && segundos >= 60) Promise.resolve().then(detener);
   }, [grabando, segundos]);
+
+  useEffect(() => { iniciarRef.current = () => { if (!recorderRef.current && !reconRef.current) iniciar(); }; });
+
+  const toggleConversacion = () => {
+    const v = !conversacion;
+    setConversacion(v);
+    localStorage.setItem(CONV_LOCAL, v ? "1" : "0");
+  };
 
   const toggleHablar = () => {
     const v = !hablar;
@@ -267,10 +361,13 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              <button type="button" onClick={toggleConversacion} className={`h-8 px-2 flex items-center gap-1 rounded-lg text-[10px] font-bold ${conversacion ? "text-sky-300 bg-sky-500/10" : "text-slate-500 hover:text-white hover:bg-slate-800"}`} title="Modo conversación: después de responder vuelve a escucharte sin tocar el botón" aria-pressed={conversacion}>
+                <MessagesSquare className="w-3.5 h-3.5" /> {conversacion ? "Conversación" : "Manual"}
+              </button>
               <button type="button" onClick={toggleHablar} className="size-8 grid place-items-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800" title={hablar ? "Silenciar respuestas" : "Leer respuestas en voz alta"} aria-label={hablar ? "Silenciar respuestas" : "Leer respuestas en voz alta"}>
                 {hablar ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
               </button>
-              <button type="button" onClick={() => { detener(); window.speechSynthesis?.cancel(); setAbierto(false); }} className="size-8 grid place-items-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800" aria-label="Cerrar asistente">
+              <button type="button" onClick={() => { abiertoRef.current = false; detener(); window.speechSynthesis?.cancel(); setAbierto(false); }} className="size-8 grid place-items-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800" aria-label="Cerrar asistente">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -279,10 +376,11 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
           <div ref={listaRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[160px]">
             {mensajes.length === 0 && (
               <div className="text-[11px] text-slate-400 space-y-2">
-                <p className="text-slate-300 font-semibold">Toca el micrófono y habla. Por ejemplo:</p>
+                <p className="text-slate-300 font-semibold">Toca el micrófono y habla. Te iré pidiendo lo que falta, dato por dato. Por ejemplo:</p>
                 <p className="rounded-xl bg-slate-900 border border-slate-800 p-2.5 italic">“Registra a Juan Carlos Pérez Soto, DNI 46027897, nació el 5 de marzo de 1980, casado, celular 987654321.”</p>
                 <p className="rounded-xl bg-slate-900 border border-slate-800 p-2.5 italic">“Su esposa es María Quispe Huamán, DNI 45123456.” · “Manzana B lote 12.” · “Guarda la ficha.”</p>
-                <p>Revisa siempre la ficha antes de guardar.</p>
+                <p>Di “no tiene” o “pasa al siguiente” para saltar un dato. Revisa la ficha antes de guardar.</p>
+                {omitidos.length > 0 && <p>Saltados: {omitidos.length}</p>}
               </div>
             )}
             {mensajes.map((m) => (
@@ -293,6 +391,9 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
                     <ul className="mt-2 pt-2 border-t border-white/10 space-y-0.5 text-[10.5px] text-emerald-300">
                       {m.aplicados.map((a, i) => <li key={i}>✓ {a}</li>)}
                     </ul>
+                  )}
+                  {!!m.pendientes?.length && (
+                    <p className="mt-2 text-[10.5px] text-slate-400">Falta: {m.pendientes.join(" · ")}</p>
                   )}
                   {!!m.avisos?.length && (
                     <ul className="mt-2 space-y-0.5 text-[10.5px] text-amber-300">
@@ -325,7 +426,7 @@ export default function AsistenteVozFicha({ ficha, onRespuesta, onDeshacer, pued
                 <input
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
-                  placeholder={grabando ? `Escuchando… ${segundos}s (toca ■ al terminar)` : "O escribe aquí…"}
+                  placeholder={grabando ? `Escuchando… ${segundos}s` : "O escribe aquí…"}
                   disabled={grabando}
                   className="flex-1 min-w-0 bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-xl px-3 py-2.5 text-base sm:text-xs text-white focus:outline-none"
                 />

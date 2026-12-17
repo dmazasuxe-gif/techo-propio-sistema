@@ -61,6 +61,27 @@ export const CAMPOS_FICHA: CampoFicha[] = [
 
 export const NOMBRES_CAMPOS = CAMPOS_FICHA.map((c) => c.campo);
 
+/** Orden en que el asistente va pidiendo los datos que faltan. */
+export const ORDEN_PREGUNTAS = [
+  "nombres", "apellidoPaterno", "apellidoMaterno", "dniPostulante", "fechaNacimiento", "celular", "estadoCivil",
+  "departamento", "provincia", "distrito", "centroPoblado", "barrioSector", "calle", "manzana", "lote",
+  "partidaElectronica", "coordenadaX", "coordenadaY", "areaTotal", "porFrente", "porDerecha", "porIzquierda", "porFondo",
+  "observaciones",
+];
+
+/** Casillas aún vacías y no omitidas, en el orden de las preguntas. */
+export function camposPendientes(ficha: Record<string, unknown>, omitidos: string[]): string[] {
+  return ORDEN_PREGUNTAS.filter((c) => {
+    if (omitidos.includes(c)) return false;
+    const v = ficha[c];
+    return !(typeof v === "string" && v.trim());
+  });
+}
+
+export function etiquetaCampo(campo: string): string {
+  return CAMPOS_FICHA.find((c) => c.campo === campo)?.etiqueta || campo;
+}
+
 export type AccionAsistente = "ninguna" | "guardar" | "limpiar" | "consultar_dni";
 
 export interface IntegranteAsistente {
@@ -77,6 +98,10 @@ export interface RespuestaAsistente {
   integrantes: IntegranteAsistente[];
   accion: AccionAsistente;
   avisos: string[];
+  /** Casillas que el usuario dijo que no se llenarán */
+  omitir: string[];
+  /** Calculado en el servidor: lo que sigue faltando (etiquetas) */
+  pendientes?: string[];
 }
 
 export interface TurnoAsistente {
@@ -88,7 +113,7 @@ export interface TurnoAsistente {
 export const ESQUEMA_RESPUESTA = {
   type: "object",
   additionalProperties: false,
-  required: ["respuesta", "cambios", "integrantes", "accion", "avisos"],
+  required: ["respuesta", "cambios", "integrantes", "accion", "avisos", "omitir"],
   properties: {
     respuesta: { type: "string", description: "Respuesta breve y hablada para el usuario, en español." },
     cambios: {
@@ -120,6 +145,7 @@ export const ESQUEMA_RESPUESTA = {
     },
     accion: { type: "string", enum: ["ninguna", "guardar", "limpiar", "consultar_dni"] },
     avisos: { type: "array", items: { type: "string" } },
+    omitir: { type: "array", items: { type: "string", enum: NOMBRES_CAMPOS } },
   },
 } as const;
 
@@ -197,5 +223,6 @@ export function validarRespuesta(bruta: unknown): RespuestaAsistente {
     integrantes,
     accion: acciones.includes(r.accion as AccionAsistente) ? (r.accion as AccionAsistente) : "ninguna",
     avisos,
+    omitir: Array.isArray(r.omitir) ? r.omitir.filter((c) => typeof c === "string" && NOMBRES_CAMPOS.includes(c)) : [],
   };
 }
