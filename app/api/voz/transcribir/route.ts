@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-// Convierte la grabación de voz del asistente de la ficha en texto (OpenAI).
+// Convierte la grabación de voz del asistente del sistema en texto (OpenAI).
 // Protegida por proxy.ts (requiere sesión).
 
 export const dynamic = "force-dynamic";
