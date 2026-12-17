@@ -17,6 +17,7 @@ const PUBLIC_API: PublicRule[] = [
   { path: '/api/modelos-vivienda', methods: ['GET'] }, // modelos 3D de la portada
   { path: '/api/landing-bot', methods: ['POST'] }, // chatbot de la portada
   { path: '/api/consulta-estado', methods: ['GET'] }, // "Consulta tu DNI" de la portada
+  { path: '/api/cron/alertas-contador', methods: ['GET'] }, // Vercel Cron; 1 aviso al día como máximo
   // Protegidas por su propia clave (x-api-key) para la macro de Excel:
   { path: '/api/sync-excel', methods: ['POST'] },
   { path: '/api/exportar-excel', methods: ['GET'] },

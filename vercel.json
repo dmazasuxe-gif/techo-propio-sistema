@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/cron/alertas-contador", "schedule": "0 13 * * *" }
+  ]
+}

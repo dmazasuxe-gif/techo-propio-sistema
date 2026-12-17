@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, useMemo } from "react";
 import { DocumentoContable } from "../types";
 import confetti from "canvas-confetti";
 import { armarConcepto, leerFactura, simboloMoneda } from "@/lib/factura";
+import { type ConfigContabilidad, getFechaEntregaContador, parseFechaDoc, proximaEntrega, ymd } from "@/lib/contabilidad";
 import {
   Receipt,
   FileText,
@@ -33,103 +34,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 
-/** Día fijo de cada mes para entregar las facturas al contador */
-export interface ConfigContabilidad { diaEntrega: number | null; diasAviso: number }
 const CONFIG_LOCAL = "tp-config-contabilidad";
-
-function parseFechaDoc(fecha?: string): Date | null {
-  if (!fecha) return null;
-  const parts = fecha.includes("-") ? fecha.split("-") : fecha.split("/");
-  let d: Date;
-  if (parts.length === 3) {
-    d = parts[0].length === 4
-      ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
-      : new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
-  } else d = new Date(fecha);
-  return isNaN(d.getTime()) ? null : d;
-}
-
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-/** Primera fecha con el día de entrega (ej. todos los 20) a partir de "desde". Meses cortos: último día. */
-function proximaEntrega(desde: Date, dia: number): Date {
-  const d = new Date(desde.getFullYear(), desde.getMonth(), 1);
-  for (let i = 0; i < 3; i++) {
-    const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    const cand = new Date(d.getFullYear(), d.getMonth(), Math.min(dia, ultimo));
-    if (cand >= new Date(desde.getFullYear(), desde.getMonth(), desde.getDate())) return cand;
-    d.setMonth(d.getMonth() + 1);
-  }
-  return d;
-}
-
-// Calcula la fecha límite de entrega al contador (25 días por defecto)
-function getFechaEntregaContador(doc: DocumentoContable, cfg?: ConfigContabilidad | null): {
-  fechaLimite: string;
-  diasRestantes: number;
-  esEntregado: boolean;
-  estadoAlerta: "entregado" | "vencido" | "vence_hoy" | "proximo" | "al_dia";
-} {
-  const esEntregado = doc.estado === "Entregado al Contador";
-
-  // Buscar si tiene fecha guardada en el concepto [ENTREGA_CONTADOR: YYYY-MM-DD]
-  let fechaLimite = "";
-  const match = (doc.concepto || "").match(/\[ENTREGA_CONTADOR:\s*([0-9-]+)\]/);
-  if (cfg?.diaEntrega) {
-    // día fijo de cada mes: la primera fecha de entrega desde que se emitió la factura
-    fechaLimite = ymd(proximaEntrega(parseFechaDoc(doc.fecha) || new Date(), cfg.diaEntrega));
-  } else if (match && match[1]) {
-    fechaLimite = match[1];
-  } else if (doc.fecha) {
-    try {
-      const parts = doc.fecha.includes("-") ? doc.fecha.split("-") : doc.fecha.split("/");
-      let d: Date;
-      if (parts.length === 3) {
-        if (parts[0].length === 4) {
-          d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        } else {
-          d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
-        }
-      } else {
-        d = new Date(doc.fecha);
-      }
-      if (!isNaN(d.getTime())) {
-        d.setDate(d.getDate() + 25);
-        fechaLimite = d.toISOString().split("T")[0];
-      }
-    } catch {
-      fechaLimite = "";
-    }
-  }
-
-  if (!fechaLimite) {
-    const fallback = new Date();
-    fallback.setDate(fallback.getDate() + 25);
-    fechaLimite = fallback.toISOString().split("T")[0];
-  }
-
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-
-  const limiteDate = new Date(fechaLimite + "T00:00:00");
-  const diffTime = limiteDate.getTime() - hoy.getTime();
-  const diasRestantes = Math.round(diffTime / (1000 * 60 * 60 * 24));
-
-  let estadoAlerta: "entregado" | "vencido" | "vence_hoy" | "proximo" | "al_dia" = "al_dia";
-  if (esEntregado) {
-    estadoAlerta = "entregado";
-  } else if (diasRestantes < 0) {
-    estadoAlerta = "vencido";
-  } else if (diasRestantes === 0) {
-    estadoAlerta = "vence_hoy";
-  } else if (diasRestantes <= Math.max(cfg?.diasAviso ?? 5, 1)) {
-    estadoAlerta = "proximo";
-  } else {
-    estadoAlerta = "al_dia";
-  }
-
-  return { fechaLimite, diasRestantes, esEntregado, estadoAlerta };
-}
 
 // Limpia el concepto removiendo las etiquetas internas (N° de comprobante, moneda, IGV, entrega)
 function cleanConcepto(concepto?: string): string {
@@ -314,6 +219,37 @@ export default function DocumentosContables() {
     return t.charAt(0).toUpperCase() + t.slice(1);
   };
 
+  // Suscribe este equipo a los avisos push del servidor; el servidor manda una notificación de prueba
+  const suscribirPush = async (mensaje: string): Promise<boolean> => {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+      const reg = (await navigator.serviceWorker.getRegistration("/")) || (await navigator.serviceWorker.register("/sw-alertas.js"));
+      await reg.update().catch(() => {});
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const r = await fetch("/api/push/clave");
+        if (!r.ok) return false;
+        const { publicKey } = await r.json();
+        const raw = atob(publicKey.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (publicKey.length % 4)) % 4));
+        const key = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      const dispositivo = /iphone|ipad/i.test(navigator.userAgent) ? "iPhone/iPad" : /android/i.test(navigator.userAgent) ? "Android" : "Computadora";
+      const res = await fetch("/api/push/suscribir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: sub.toJSON(), dispositivo, mensaje }),
+      });
+      const ok = res.ok && (await res.json().catch(() => ({}))).prueba === true;
+      if (ok) localStorage.setItem("tp-push-ok", "1");
+      return ok;
+    } catch (e) {
+      console.warn("No se pudo activar el aviso push:", e);
+      return false;
+    }
+  };
+
   // Campanita: activa las alertas en este celular o computadora
   const requestNotificationAccess = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
@@ -328,12 +264,12 @@ export default function DocumentosContables() {
       const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
       setNotificationPermission(perm);
       if (perm === "granted") {
-        await mostrarNotificacion(
-          "🔔 Alertas activadas",
-          cfg.diaEntrega
-            ? `Te avisaré ${cfg.diasAviso ? `${cfg.diasAviso} día(s) antes de` : "el día de"} cada entrega al contador (todos los ${cfg.diaEntrega} de cada mes).`
-            : "Te avisaré de las facturas por entregar al contador. Elige el día de entrega con el botón del calendario."
-        );
+        const mensaje = cfg.diaEntrega
+          ? `Te avisaré ${cfg.diasAviso ? `${cfg.diasAviso} día(s) antes de` : "el día de"} cada entrega al contador (todos los ${cfg.diaEntrega} de cada mes), aunque no abras el sistema.`
+          : "Te avisaré de las facturas por entregar al contador. Elige el día de entrega con el botón del calendario.";
+        // Registrar este equipo en el servidor: así el aviso llega aunque el sistema esté cerrado
+        const pushOk = await suscribirPush(mensaje);
+        if (!pushOk) await mostrarNotificacion("🔔 Alertas activadas", mensaje + " (En este equipo solo al abrir el sistema.)");
         confetti({ particleCount: 30, spread: 50 });
       }
     } catch (e) {
@@ -344,6 +280,7 @@ export default function DocumentosContables() {
   // Aviso automático (una vez al día) cuando se acerca el día de entrega y hay facturas pendientes
   useEffect(() => {
     if (notificationPermission !== "granted" || docs.length === 0) return;
+    if (localStorage.getItem("tp-push-ok") === "1") return; // ya los manda el servidor
     const pendientes = docs.filter((d) => d.estado !== "Entregado al Contador");
     if (!pendientes.length) return;
     const hoy = ymd(new Date());
