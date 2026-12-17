@@ -200,8 +200,7 @@ export default function BeneficiaryFicha({ beneficiario, onSave, onBack }: Benef
         <div class="field"><label>Apellido Materno</label><value>${e(form.apellidoMaterno)}</value></div>
         <div class="field mono"><label>Fecha de Nacimiento</label><value>${e(form.fechaNacimiento)}</value></div>
       </div>
-      <div class="grid-4">
-        <div class="field"><label>Sexo</label><value>${e(form.sexo)}</value></div>
+      <div class="grid-3">
         <div class="field"><label>Estado Civil</label><value>${e(form.estadoCivil)}</value></div>
         <div class="field mono"><label>Teléfono / Celular</label><value>${e(form.celular)}</value></div>
         <div class="field"><label>Programa</label><value>${e(form.programa || "CSP")}</value></div>

@@ -1,12 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Beneficiario } from "../types";
 import { UBIGEO_PERU } from "../constants/ubigeoPeru";
 import { TIPO_FOTO_PREDIO, esImagen, reducirFoto } from "@/lib/fotos-ficha";
-import { conTextoNotas, textoNotas } from "@/lib/notas";
-import { CAMPOS_FICHA, type RespuestaAsistente } from "@/lib/asistente-ficha";
-import AsistenteVozFicha from "./AsistenteVozFicha";
 import { 
   UserPlus, 
   Save, 
@@ -101,116 +98,6 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // ── Asistente de voz ───────────────────────────────────────────────────────
-  const formElRef = useRef<HTMLFormElement>(null);
-  const formActualRef = useRef(form);
-  useEffect(() => { formActualRef.current = form; }, [form]);
-  const [antesDelAsistente, setAntesDelAsistente] = useState<Beneficiario | null>(null);
-
-  const fichaParaAsistente = useMemo(
-    () => ({ ...form, observaciones: textoNotas(form.notas) }),
-    [form]
-  );
-
-  const sinTildes = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-  const buscarEn = (lista: string[], valor: string) => lista.find((x) => sinTildes(x) === sinTildes(valor));
-
-  const consultarDniAsistente = async (dni: string): Promise<string> => {
-    if (!/^\d{8}$/.test(dni)) return "Falta un DNI de 8 dígitos para consultar.";
-    if (!editingData && beneficiarios.some((b) => b.dniPostulante === dni)) return "Ese DNI ya está registrado como beneficiario.";
-    try {
-      const res = await fetch(`/api/consulta-dni?dni=${dni}`);
-      const data = await res.json();
-      if (!res.ok || !data.dni) return data.error || "DNI no encontrado.";
-      const nom = data.nombres || "", pat = data.apellidoPaterno || "", mat = data.apellidoMaterno || "";
-      setForm((prev) => ({
-        ...prev,
-        nombres: nom,
-        apellidoPaterno: pat,
-        apellidoMaterno: mat,
-        postulante: `${nom} ${pat} ${mat}`.trim(),
-        fechaNacimiento: data.fechaNacimiento ? formatFecha(data.fechaNacimiento) : prev.fechaNacimiento,
-      }));
-      return `Datos de RENIEC: ${`${nom} ${pat} ${mat}`.trim()}`;
-    } catch {
-      return "No se pudo consultar el DNI.";
-    }
-  };
-
-  const aplicarAsistente = async (r: RespuestaAsistente): Promise<string[]> => {
-    const antes = formActualRef.current;
-    const next: Beneficiario = { ...antes };
-    const hechos: string[] = [];
-    const etiqueta = (c: string) => CAMPOS_FICHA.find((x) => x.campo === c)?.etiqueta || c;
-    const campos = next as unknown as Record<string, unknown>;
-    // Ubigeo en orden: departamento → provincia → distrito, contra la lista oficial
-    const orden = ["departamento", "provincia", "distrito"];
-    const cambios = [...r.cambios].sort((a, b) => (orden.indexOf(a.campo) + 1 || 9) - (orden.indexOf(b.campo) + 1 || 9));
-
-    for (const c of cambios) {
-      if (c.campo === "observaciones") {
-        next.notas = conTextoNotas(next.notas, c.valor);
-        hechos.push(`Observaciones: ${c.valor.slice(0, 60)}${c.valor.length > 60 ? "…" : ""}`);
-        continue;
-      }
-      if (c.campo === "departamento") {
-        const dep = buscarEn(Object.keys(UBIGEO_PERU), c.valor);
-        if (!dep) { hechos.push(`No encontré el departamento "${c.valor}"`); continue; }
-        next.departamento = dep; next.expediente = ""; next.provincia = ""; next.distrito = "";
-        hechos.push(`Departamento: ${dep}`);
-        continue;
-      }
-      if (c.campo === "provincia") {
-        const prov = buscarEn(Object.keys(UBIGEO_PERU[next.departamento] || {}), c.valor);
-        if (!prov) { hechos.push(`La provincia "${c.valor}" no está en ${next.departamento || "el departamento elegido"}`); continue; }
-        next.provincia = prov; next.distrito = ""; next.expediente = "";
-        hechos.push(`Provincia: ${prov}`);
-        continue;
-      }
-      if (c.campo === "distrito") {
-        const dist = buscarEn((UBIGEO_PERU[next.departamento] || {})[next.provincia] || [], c.valor);
-        if (!dist) { hechos.push(`El distrito "${c.valor}" no está en ${next.provincia || "la provincia elegida"}`); continue; }
-        next.distrito = dist; next.expediente = dist;
-        hechos.push(`Distrito: ${dist}`);
-        continue;
-      }
-      campos[c.campo] = c.valor;
-      hechos.push(`${etiqueta(c.campo)}: ${c.valor || "(borrado)"}`);
-    }
-
-    if (r.cambios.some((c) => ["nombres", "apellidoPaterno", "apellidoMaterno"].includes(c.campo))) {
-      next.postulante = `${next.nombres || ""} ${next.apellidoPaterno || ""} ${next.apellidoMaterno || ""}`.trim();
-    }
-
-    if (r.integrantes.length) {
-      next.cargaFamiliar = [
-        ...(next.cargaFamiliar || []),
-        ...r.integrantes.map((i) => ({ id: Math.random().toString(36).substring(7), ...i })),
-      ];
-      for (const i of r.integrantes) hechos.push(`Carga familiar: ${i.parentesco} ${i.nombres} ${i.apellidos}`.trim());
-    }
-
-    if (r.accion === "limpiar") {
-      setAntesDelAsistente(antes);
-      setForm(getInitialState());
-      return ["Ficha limpia para un nuevo registro"];
-    }
-
-    if (hechos.length) {
-      setAntesDelAsistente(antes);
-      setForm(next);
-      formActualRef.current = next;
-    }
-
-    if (r.accion === "consultar_dni") hechos.push(await consultarDniAsistente(next.dniPostulante || ""));
-
-    if (r.accion === "guardar") {
-      // Espera a que React pinte los cambios y envía el mismo formulario que el botón Guardar
-      setTimeout(() => formElRef.current?.requestSubmit(), 120);
-      hechos.push("Guardando la ficha…");
-    }
-    return hechos;
-  };
 
   // Cascading UBIGEO options
   const provinciasObj = form.departamento ? (UBIGEO_PERU[form.departamento] || {}) : {};
@@ -332,7 +219,7 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
       )}
 
       {/* Main Full Screen Form Card */}
-      <form ref={formElRef} onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-6">
         
         {/* Section 1: Expediente & Identificación */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
@@ -1138,13 +1025,6 @@ export default function FullRegistrationForm({ onSave, nextId, editingData, onCa
         </div>
 
       </form>
-
-      <AsistenteVozFicha
-        ficha={fichaParaAsistente}
-        onRespuesta={aplicarAsistente}
-        puedeDeshacer={!!antesDelAsistente}
-        onDeshacer={() => { if (antesDelAsistente) { setForm(antesDelAsistente); setAntesDelAsistente(null); } }}
-      />
     </div>
   );
 }

@@ -246,7 +246,7 @@ export function useLlamadaVoz({ alTexto, alFallo }: Opciones) {
           const fd = new FormData();
           const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
           fd.append("audio", new File([blob], `voz.${ext}`, { type: blob.type }));
-          const res = await fetch("/api/asistente-ficha/transcribir", { method: "POST", body: fd });
+          const res = await fetch("/api/voz/transcribir", { method: "POST", body: fd });
           const data = await res.json().catch(() => ({}));
           if (res.status === 503) { sinTranscriptorRef.current = true; fallo("Toca el círculo otra vez: usaré el dictado del navegador."); return; }
           if (!res.ok || !data.texto) { fallo(data.error || "No te entendí. Toca el círculo y repítelo."); return; }
